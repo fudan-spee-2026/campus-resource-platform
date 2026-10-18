@@ -33,6 +33,7 @@
 - 本地依赖：`docker compose -f deploy/compose.local.yml up -d`（MySQL+MailPit）。
 - 密钥/口令只经环境变量（`JWT_SHARED_SECRET` 等），**禁止硬编码入库**；JWT 密钥 ≥32 字节。
 - schema 变更只走各服务 `src/main/resources/db/migration` 的 Flyway 版本化脚本，可从空库一次性重放，**禁止手工改库**。
+- 种子数据走幂等脚本（`R__seed.sql` 或 afterMigrate 回调），与业务数据分离，随结构变更同步更新。
 
 ## 4. 跨模块接口契约治理
 
@@ -54,6 +55,7 @@
 
 - 格式：`type(scope): 摘要`，type ∈ feat / fix / refactor / test / docs / chore / ci；scope 用模块名（m1/m2/m3/common/deploy/ci/docs）。
 - 小步提交：一个提交只做一件事，禁止混合多模块改动的巨型提交。
+- **AI 生成的变更须经人工验收后才提交**（任务书要求：避免无法审查的大批量变更）。
 - 任何提交不得包含：密钥/口令、构建产物（`target/`、`node_modules/`、`dist/`）、本地个人配置。
 
 ### 5.3 PR 与评审
@@ -68,7 +70,10 @@ PR 标题同提交格式，描述必须包含三项：
 
 - CI 绿（构建 + 测试，branch protection 强制，见 §6）；
 - 至少 1 名评审通过；**涉及 `common/`、`deploy/`、`AGENTS.md`、根 `pom.xml` 的公共改动，评审人中至少 1 名来自其他组**（第一组=m1、第二组=m2、第三组=m3）；
-- 跨模块 API 改动已按 §4 完成契约评审。
+- 跨模块 API 改动已按 §4 完成契约评审；
+- 含 `db/migration/` 的 schema 变更，评审人须确认迁移脚本可从空库一次性重放、种子数据幂等（任务书质量门禁明文）。
+
+**合并冲突由人处理，不得交由 AI 自行合并**（任务书明文）。
 
 合并方式：**Squash and merge**（一 PR 一提交，squash 标题沿用 PR 标题），保持 `main` 历史可回溯。
 
@@ -79,6 +84,7 @@ PR 标题同提交格式，描述必须包含三项：
 - 测试环境：合入 `main` 即自动部署（`.github/workflows/deploy-test.yml`）。
 - 生产环境：在 `main` 上打 tag `vX.Y.Z`（语义化：X=破坏性变更 / Y=新功能 / Z=修复）→ 人工审批后部署（`.github/workflows/deploy-prod.yml`）。
 - 回滚：Actions 中重跑上一个 tag 的 deploy-prod workflow。
+- **部署窗口**：组内约定集中部署/联调窗口（默认每晚 22:00 后，或群内提前通报），避免某模块正在部署时其他模块的集成测试误报失败（任务书要求）。
 
 ### 5.5 仓库保护（管理员一次性配置，配置后截图存档到 docs/）
 
