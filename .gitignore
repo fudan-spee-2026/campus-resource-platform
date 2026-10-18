@@ -1,0 +1,36 @@
+# ---- Java / Maven ----
+target/
+*.class
+*.jar
+*.war
+!.mvn/wrapper/maven-wrapper.jar
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.properties
+
+# ---- 前端（选型待定，先占位）----
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# ---- IDE ----
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# ---- 日志与临时文件 ----
+logs/
+*.log
+tmp/
+.cache/
+
+# ---- 环境与敏感信息 ----
+.env
+.env.*
+*.local
+
+# ---- 操作系统 ----
+.DS_Store
+Thumbs.db
