@@ -44,6 +44,7 @@ docs/              需求 · 架构 · API 契约 · ADR · 课程材料
 
 ## CI/CD
 
+- **分支/提交/PR 流程**：见 [AGENTS.md §5](AGENTS.md#5-git-工作流与需求追踪)（main 只接受 PR 合入 + Squash merge + 评审门禁）
 - **CI**（PR / main push）：`./mvnw verify`，测试不过禁止合并（branch protection）
 - **测试环境**：main push 自动部署（`deploy-test.yml`，runner 接入后启用）
 - **生产环境**：`v*` tag + 人工审批（`deploy-prod.yml`）；回滚 = 重跑旧 tag 的 workflow

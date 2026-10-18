@@ -42,11 +42,48 @@
 - 服务可运行后导出快照：`curl -s localhost:808x/v3/api-docs > docs/api/snapshots/mX-openapi.json`。
 - 写回失败补偿：调用方 outbox 表 + `@Scheduled` 重试，不引入 MQ。
 
-## 5. 需求追踪与提交规范
+## 5. Git 工作流与需求追踪
 
-- PR/MR 描述必须引用覆盖的需求 ID（`R1-xx` / `RD-xx` / `RX-xx`，见 `docs/requirements/README.md`），验收方式必须可执行。
-- 需求状态只允许：已实现 / 进行中 / 未开始 / 明确放弃（附原因）——未完成项记录在案，不得从清单消失。
-- commit message：`type(scope): 摘要`，type ∈ feat / fix / refactor / test / docs / chore / ci；scope 用模块名（m1/m2/m3/common/deploy/ci）。
+### 5.1 分支模型
+
+- `main`：唯一长期分支，随时可部署（测试环境随 main 自动部署）。**只接受 PR 合入，禁止直接 push 与 force push**。
+- 功能分支从 `main` 拉出，命名 `<type>/<scope>-<摘要>`，如 `feat/m1-booking-conflict`、`fix/m2-jwt-expiry`、`docs/adr-003-frontend`。
+- 分支生命周期尽量短（建议 ≤3 天），完成后尽快提 PR；废弃分支及时删除。
+
+### 5.2 提交（commit）
+
+- 格式：`type(scope): 摘要`，type ∈ feat / fix / refactor / test / docs / chore / ci；scope 用模块名（m1/m2/m3/common/deploy/ci/docs）。
+- 小步提交：一个提交只做一件事，禁止混合多模块改动的巨型提交。
+- 任何提交不得包含：密钥/口令、构建产物（`target/`、`node_modules/`、`dist/`）、本地个人配置。
+
+### 5.3 PR 与评审
+
+PR 标题同提交格式，描述必须包含三项：
+
+1. **覆盖的需求 ID**（`R1-xx` / `RD-xx` / `RX-xx`，见 `docs/requirements/README.md`）；
+2. 变更说明（改了什么、为什么）；
+3. 验证方式（测试用例或演示步骤，必须可执行）。
+
+合并前置条件（缺一不可）：
+
+- CI 绿（构建 + 测试，branch protection 强制，见 §6）；
+- 至少 1 名评审通过；**涉及 `common/`、`deploy/`、`AGENTS.md`、根 `pom.xml` 的公共改动，评审人中至少 1 名来自其他组**（第一组=m1、第二组=m2、第三组=m3）；
+- 跨模块 API 改动已按 §4 完成契约评审。
+
+合并方式：**Squash and merge**（一 PR 一提交，squash 标题沿用 PR 标题），保持 `main` 历史可回溯。
+
+合并后动作：按 PR 覆盖的需求 ID 更新 `docs/requirements/README.md` 状态列。需求状态只允许：**已实现 / 进行中 / 未开始 / 明确放弃（附原因）**——未完成项记录在案，不得从清单消失。
+
+### 5.4 发布与回滚
+
+- 测试环境：合入 `main` 即自动部署（`.github/workflows/deploy-test.yml`）。
+- 生产环境：在 `main` 上打 tag `vX.Y.Z`（语义化：X=破坏性变更 / Y=新功能 / Z=修复）→ 人工审批后部署（`.github/workflows/deploy-prod.yml`）。
+- 回滚：Actions 中重跑上一个 tag 的 deploy-prod workflow。
+
+### 5.5 仓库保护（管理员一次性配置，配置后截图存档到 docs/）
+
+- `main`：Require a pull request before merging + Require status checks (CI) + Block force pushes；
+- tag `v*` 与 Releases 仅管理员可创建/推送。
 
 ## 6. 测试规范
 
