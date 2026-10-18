@@ -3,9 +3,8 @@ target/
 *.class
 *.jar
 *.war
+*.original
 !.mvn/wrapper/maven-wrapper.jar
-.mvn/timing.properties
-.mvn/wrapper/maven-wrapper.properties
 
 # ---- 前端（选型待定，先占位）----
 node_modules/

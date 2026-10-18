@@ -1,0 +1,26 @@
+# CI：PR 与 main push 触发构建 + 测试（质量门禁：失败禁止合并，配合 branch protection）
+# 注：前端构建步骤因前端选型待定（ADR-002）暂未恢复，选型落定后在 build job 内补回
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    name: 构建与测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Maven 构建+测试（统一 ./mvnw，见 AGENTS.md §3）
+        run: ./mvnw -B -ntp verify

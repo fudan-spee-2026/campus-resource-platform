@@ -1,0 +1,21 @@
+# 生产环境发布：tag（v*）触发 + GitHub Environments 人工审批（任务书：生产人工审批、可回滚）
+# 回滚方式：Actions 页选择上一个 tag 的成功 run → Re-run（或手工 checkout 旧 tag 重跑 compose）
+# TODO（接入生产服务器后启用）：self-hosted runner 打标签 prod，并删除 `if: false`
+name: Deploy Prod
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: 生产发布（人工审批）
+    runs-on: [ self-hosted, prod ]
+    if: false   # TODO：生产服务器 runner 就绪后删除本行
+    environment: production   # 需在 Settings → Environments 配置 required reviewers 与密钥
+    steps:
+      - name: 检出代码（触发 tag 的版本）
+        uses: actions/checkout@v4
+      - name: 拉起全栈
+        run: docker compose -f deploy/compose.prod.yml up -d --build

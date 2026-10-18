@@ -1,0 +1,61 @@
+# AGENTS.md —— 开发规范（人与 AI 助手共同遵守）
+
+> 任务书"规则供给"要求的首个机器可读规则文件。版本矩阵出处：`docs/技术选型报告.md` §2 与 ADR-001。
+
+## 1. 项目概览与模块结构
+
+- 单仓库 Maven 多模块：`common`（公共库，不独立运行）+ `services/` 下 3 个独立 Spring Boot 应用（m1-reservation / m2-classroom / m3-maintenance）。
+- 三服务各自独占数据库（campus_m1/m2/m3），**跨模块只允许 HTTP API 通信，禁止跨库直连**。
+- 网关：nginx 统一入口 `/api/m1 | /api/m2 | /api/m3`（前缀剥离）+ `/api/auth`（M2 登录契约）。
+- 目录结构正本：`docs/structure.md`；需求追踪：`docs/requirements/README.md`。
+- **前端：待定（ADR-002）**，`frontend/` 目录暂不创建，CI 中的前端构建步骤已移除，选型落定后补 ADR 并恢复。
+
+## 2. 版本矩阵（锁定）
+
+| 组件 | 版本 | 说明 |
+|---|---|---|
+| Java | 17（LTS） | 全组统一 |
+| Spring Boot | **3.5.16** | 3.5.x 最终 OSS 版（ADR-001） |
+| MyBatis-Plus | 3.5.16 | `mybatis-plus-spring-boot3-starter`，勿重复引 mybatis/mybatis-spring |
+| MySQL | 8.4 LTS | 驱动 `mysql-connector-j`，随 SB BOM |
+| Maven | 3.9.16 | 经 wrapper 锁定 |
+| springdoc-openapi | 2.8.16 | 2.8.x 线配 Boot 3.x |
+| jjwt | 0.12.6 | M2 签发，M1/M3 common `JwtVerifier` 验签 |
+| Flyway / Security / Validation / Mail / Test | 随 SB BOM | 不写死版本 |
+| Testcontainers | 1.21.x | 集成测试真实 MySQL |
+
+**任何版本升级（含未来迁 SB 4.x）必须先出 ADR（`docs/decisions/`）并同步本矩阵。**
+
+## 3. 构建与运行
+
+- 构建一律 `./mvnw`（CI 与本地一致，防成员 Maven 版本漂移）；常用：`./mvnw -B -ntp verify`。
+- 端口固定：M1=8081、M2=8082、M3=8083，nginx=80。
+- 本地依赖：`docker compose -f deploy/compose.local.yml up -d`（MySQL+MailPit）。
+- 密钥/口令只经环境变量（`JWT_SHARED_SECRET` 等），**禁止硬编码入库**；JWT 密钥 ≥32 字节。
+- schema 变更只走各服务 `src/main/resources/db/migration` 的 Flyway 版本化脚本，可从空库一次性重放，**禁止手工改库**。
+
+## 4. 跨模块接口契约治理
+
+- 契约快照入库：`docs/api/snapshots/{m1,m2,m3}-openapi.json`。
+- **跨模块 API 变更流程：先改契约快照 → 组内评审 → 再改实现。**
+- 首批已定契约（`common/contract`）：`RoomBlockRequest`（M2→M1，幂等键 refId）、`SeatOffShelfRequest`（M3→M1，幂等键 workOrderId）。
+- 服务可运行后导出快照：`curl -s localhost:808x/v3/api-docs > docs/api/snapshots/mX-openapi.json`。
+- 写回失败补偿：调用方 outbox 表 + `@Scheduled` 重试，不引入 MQ。
+
+## 5. 需求追踪与提交规范
+
+- PR/MR 描述必须引用覆盖的需求 ID（`R1-xx` / `RD-xx` / `RX-xx`，见 `docs/requirements/README.md`），验收方式必须可执行。
+- 需求状态只允许：已实现 / 进行中 / 未开始 / 明确放弃（附原因）——未完成项记录在案，不得从清单消失。
+- commit message：`type(scope): 摘要`，type ∈ feat / fix / refactor / test / docs / chore / ci；scope 用模块名（m1/m2/m3/common/deploy/ci）。
+
+## 6. 测试规范
+
+- 测试必须验证**真实行为**：优先 Testcontainers 真实 MySQL（Docker 不可用时的 H2 过渡须在 ADR/PR 标注"已知妥协"）。
+- 禁止假测试：断言常量、mock 掉被测逻辑、空跑通过，均在禁止之列。
+- 评审抽查规则：故意破坏实现，对应测试必须变红，否则测试无效。
+- 质量门禁：CI 测试不过禁止合并（branch protection）。
+
+## 7. 决策记录（ADR）
+
+- 技术路线、版本、架构决策一律先写 ADR（`docs/decisions/ADR-xxx-*.md`），状态标注 已接受/待决策/被覆盖。
+- 决策落定或推翻后，同步更新本文件相关章节与 `docs/structure.md`。

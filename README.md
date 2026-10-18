@@ -1,0 +1,56 @@
+# 校园资源服务平台
+
+软件过程管理与工程伦理课程 PJ：Maven 多模块 + 三独立服务的校园资源管理平台。
+
+| 模块 | 职责 | 端口 | 数据库 |
+|---|---|---:|---|
+| `common` | 公共库：统一响应 / 异常错误码 / JWT 验签 / 跨服务契约 DTO / 审计组件（不独立运行） | — | — |
+| `services/m1-reservation` | M1 自习座位预约 + 教室座位主数据（第一组） | 8081 | campus_m1 |
+| `services/m2-classroom` | M2 整教室预约审批 + 用户/登录/RBAC（第二组） | 8082 | campus_m2 |
+| `services/m3-maintenance` | M3 物业报修工单 + 邮件通知/审计（第三组） | 8083 | campus_m3 |
+
+技术栈（锁定，[ADR-001](docs/decisions/ADR-001-spring-boot-3.5.16.md)）：Java 17 · Spring Boot 3.5.16 · MyBatis-Plus 3.5.16 · MySQL 8.4 LTS · Flyway · Spring Security + jjwt · springdoc 2.8.16。完整版本矩阵与开发规则见 [AGENTS.md](AGENTS.md)。
+
+前端选型**待定**（[ADR-002](docs/decisions/ADR-002-frontend-pending.md)），`frontend/` 暂不创建；nginx 已按 `frontend/dist` 静态托管预留。
+
+## 快速开始
+
+```bash
+# 1. 本地依赖（MySQL 8.4 + MailPit；需 Docker）
+docker compose -f deploy/compose.local.yml up -d
+
+# 2. 构建（统一走 Maven wrapper，版本 3.9.16）
+./mvnw -B -ntp verify
+
+# 3. 启动服务（示例：M1；M2/M3 同理换 -pl）
+./mvnw spring-boot:run -pl services/m1-reservation
+```
+
+- API 文档：`http://localhost:808x/swagger-ui.html`（M1=8081 / M2=8082 / M3=8083）
+- MailPit 收件箱：`http://localhost:8025`
+- 全栈编排（测试/生产）：`deploy/compose.test.yml` / `deploy/compose.prod.yml`
+
+## 目录导览
+
+```
+common/            公共库（响应/异常/JWT/契约/审计）
+services/          m1-reservation · m2-classroom · m3-maintenance
+deploy/            compose 编排 · MySQL 初始化 · nginx 配置
+docs/              需求 · 架构 · API 契约 · ADR · 课程材料
+.github/workflows  CI（构建测试）· 测试环境部署 · 生产发布（人工审批）
+```
+
+结构正本见 [docs/structure.md](docs/structure.md)；需求追踪矩阵见 [docs/requirements/README.md](docs/requirements/README.md)。
+
+## CI/CD
+
+- **CI**（PR / main push）：`./mvnw verify`，测试不过禁止合并（branch protection）
+- **测试环境**：main push 自动部署（`deploy-test.yml`，runner 接入后启用）
+- **生产环境**：`v*` tag + 人工审批（`deploy-prod.yml`）；回滚 = 重跑旧 tag 的 workflow
+
+## 文档
+
+- [技术选型报告](docs/技术选型报告.md) · [技术栈可行性报告](docs/技术栈可行性报告.md)
+- [架构设计](docs/architecture/README.md) · [跨模块接口契约](docs/api/README.md)
+- [决策记录 ADR](docs/decisions/) · [分工方案](docs/course/分工方案.md)
+- 开发规范（人与 AI 助手共同遵守）：[AGENTS.md](AGENTS.md)
