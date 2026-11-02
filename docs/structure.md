@@ -108,3 +108,9 @@ campus-resource-platform/
         └── deploy-prod.yml         # 生产环境发布
 ```
 
+
+## TASK-02C 私有实现说明（2026-11-02，本批用户已验收）
+
+M2 的 user/UserManagementService 与 rbac/RoleManagementService 为数据库事务服务；auth/IdentityAccess、IdentityInput、IdentityMutationMapper 提供当前权限检查、输入校验、写入锁及本地查询。无新增 Controller、JWT 或跨模块调用。并发方案与限制见 [ADR-006](decisions/ADR-006-m2-rbac-admin-invariant.md)，验证见 [本批记录](verification/m2-task-02c-2026-11-02.md)。
+
+这些类复用现有 V2__identity_rbac.sql 与 R__seed.sql，不新增或改写迁移。此说明不改变前端仍待 ADR-002 决策的状态；上方目录示意中的 frontend 不能视为已创建或已选型。
