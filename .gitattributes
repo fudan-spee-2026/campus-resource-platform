@@ -1,0 +1,4 @@
+# Executable scripts must survive a Windows checkout and run in WSL/CI.
+/mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
