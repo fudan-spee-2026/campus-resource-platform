@@ -108,3 +108,7 @@ campus-resource-platform/
         └── deploy-prod.yml         # 生产环境发布
 ```
 
+
+## TASK-06A 安全摘要与历史规则（2026-11-02，用户已验收）
+
+M2 audit/OperationActor 与 SafeAuditSummary 构造显式白名单操作摘要；history/ApplicationHistoryRules 构造不可变历史事实并校验完整时间线。它们是纯规则，未注册公共审计切面/Writer，未实现 V3 或业务事务接线。设计见 [ADR-008](decisions/ADR-008-m2-safe-history-facts.md)，[实施与验收记录](verification/m2-task-06a-2026-11-02.md) 记录规则验证及剩余门禁。
