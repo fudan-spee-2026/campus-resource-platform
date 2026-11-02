@@ -17,6 +17,7 @@
 
 ```bash
 # 1. 本地依赖（MySQL 8.4 + MailPit；需 Docker）
+export MYSQL_ROOT_PASSWORD='<设置本地数据库 root 口令>'
 docker compose -f deploy/compose.local.yml up -d
 
 # 2. 构建（统一走 Maven wrapper，版本 3.9.16）
@@ -25,6 +26,10 @@ docker compose -f deploy/compose.local.yml up -d
 # 3. 启动服务（示例：M1；M2/M3 同理换 -pl）
 ./mvnw spring-boot:run -pl services/m1-reservation
 ```
+
+PowerShell 中用 `$env:MYSQL_ROOT_PASSWORD = '<设置本地数据库 root 口令>'` 替代上面的 `export`。
+口令只保存在本地环境，不提交到仓库；持久卷已初始化时，应使用该卷原有的 root 口令。
+当前 `deploy/mysql/init` 中的 campus 账号仍是开发示例，不能直接用于生产。
 
 - API 文档：`http://localhost:808x/swagger-ui.html`（M1=8081 / M2=8082 / M3=8083）
 - MailPit 收件箱：`http://localhost:8025`

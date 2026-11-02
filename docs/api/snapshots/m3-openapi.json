@@ -1,0 +1,282 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "M3 notification collaboration subset for M2 proposal - NOT REVIEWED",
+    "version": "0.1.0-draft",
+    "description": "S1 review candidate; not a running-service export or an accepted contract. See docs/api/m2-contract-review.md."
+  },
+  "x-review-status": "DRAFT_UNREVIEWED",
+  "x-contract-scope": "PARTIAL review candidate: notification reception only, NOT full M3 export.",
+  "servers": [
+    {
+      "url": "http://localhost:8083",
+      "description": "Internal service address; gateway prefixes documented in review packet."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/integration/notifications": {
+      "post": {
+        "operationId": "acceptM2Notification",
+        "summary": "Durably accept an idempotent notification",
+        "description": "SERVICE only: sub=m2-classroom/aud=campus-m3. Same eventId+payload dedups; different payload 409. ACCEPTED requires durable save; email delivery is asynchronous and not equivalent to user reading.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseAcceptM2Notification"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not visible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/version/idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationCommand"
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "integration:notifications:send"
+        ],
+        "x-caller-kind": "SERVICE",
+        "x-required-subject": "m2-classroom",
+        "x-required-audience": "campus-m3"
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "NotificationRecipient": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "userId",
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationCommand": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "applicationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20,
+            "pattern": "^[1-9][0-9]*$"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "templateCode": {
+            "type": "string",
+            "enum": [
+              "APPLICATION_SUBMITTED",
+              "APPROVAL_NEXT_STAGE",
+              "APPLICATION_APPROVED",
+              "APPLICATION_REJECTED",
+              "APPLICATION_EXPIRED",
+              "APPLICATION_CANCELLED",
+              "APPLICATION_CONFLICT"
+            ]
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationRecipient"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 500
+            },
+            "maxProperties": 20
+          }
+        },
+        "required": [
+          "eventId",
+          "applicationId",
+          "occurredAt",
+          "templateCode",
+          "recipients",
+          "parameters"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationReceipt": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "ACCEPTED",
+              "ALREADY_ACCEPTED"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "result"
+        ]
+      },
+      "ResponseAcceptM2Notification": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "data": {
+            "$ref": "#/components/schemas/NotificationReceipt"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      }
+    }
+  }
+}

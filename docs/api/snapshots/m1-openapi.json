@@ -1,0 +1,688 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "M1 collaboration subset for M2 proposal - NOT REVIEWED",
+    "version": "0.1.0-draft",
+    "description": "S1 review candidate; not a running-service export or an accepted contract. See docs/api/m2-contract-review.md."
+  },
+  "x-review-status": "DRAFT_UNREVIEWED",
+  "x-contract-scope": "PARTIAL review candidate: only M2 dependencies, NOT full M1 export.",
+  "servers": [
+    {
+      "url": "http://localhost:8081",
+      "description": "Internal service address; gateway prefixes documented in review packet."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/rooms/{id}": {
+      "get": {
+        "operationId": "roomForApplication",
+        "summary": "Classroom details for M2",
+        "description": "G03 proposal. departmentCode=null means campus-wide. closeTime=00:00 means end-of-day boundary 24:00.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseRoomForApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not visible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/version/idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20,
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "x-caller-kind": "USER"
+      }
+    },
+    "/integration/rooms/block": {
+      "post": {
+        "operationId": "applyRoomCommand",
+        "summary": "Atomically block or release room slots",
+        "description": "SERVICE only: sub=m2-classroom/aud=campus-m1. Stable allocation ownership; monotonic version+tombstone; payload-sensitive dedup; release never changes other sources. Conflict 409 leaves no partial blocks.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseApplyRoomCommand"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not visible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/version/idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomCommand"
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "integration:rooms:block"
+        ],
+        "x-caller-kind": "SERVICE",
+        "x-required-subject": "m2-classroom",
+        "x-required-audience": "campus-m1"
+      }
+    },
+    "/integration/rooms/allocations/{allocationRef}": {
+      "get": {
+        "operationId": "allocationState",
+        "summary": "Authoritative allocation state",
+        "description": "SERVICE only. Unknown allocation is NONE/effectiveVersion=0, not network error. Released version must be retained.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseAllocationState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not visible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/version/idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "allocationRef",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "x-required-permissions": [
+          "integration:rooms:block"
+        ],
+        "x-caller-kind": "SERVICE",
+        "x-required-subject": "m2-classroom",
+        "x-required-audience": "campus-m1"
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "RoomDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "building": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "department": {
+            "type": "string",
+            "nullable": true
+          },
+          "departmentCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Z0-9_-]+$",
+            "nullable": true
+          },
+          "openTime": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8,
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$"
+          },
+          "closeTime": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8,
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "departmentCode",
+          "openTime",
+          "closeTime",
+          "status"
+        ]
+      },
+      "BlockCommand": {
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "hourSlots": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "minItems": 1,
+            "maxItems": 24,
+            "uniqueItems": true
+          },
+          "refId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "allocationRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "desiredVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "BLOCK"
+            ]
+          },
+          "validBefore": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "roomId",
+          "date",
+          "hourSlots",
+          "refId",
+          "allocationRef",
+          "desiredVersion",
+          "action",
+          "validBefore"
+        ],
+        "additionalProperties": false
+      },
+      "ReleaseCommand": {
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "hourSlots": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "minItems": 1,
+            "maxItems": 24,
+            "uniqueItems": true
+          },
+          "refId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "allocationRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "desiredVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "RELEASE"
+            ]
+          }
+        },
+        "required": [
+          "roomId",
+          "date",
+          "hourSlots",
+          "refId",
+          "allocationRef",
+          "desiredVersion",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "RoomCommand": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/BlockCommand"
+          },
+          {
+            "$ref": "#/components/schemas/ReleaseCommand"
+          }
+        ],
+        "description": "Proposed extension; existing Java DTO is unchanged until G01 review."
+      },
+      "AllocationState": {
+        "type": "object",
+        "properties": {
+          "allocationRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "effectiveVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "occupancyStatus": {
+            "type": "string",
+            "enum": [
+              "BLOCKED",
+              "RELEASED",
+              "NONE"
+            ]
+          }
+        },
+        "required": [
+          "allocationRef",
+          "effectiveVersion",
+          "occupancyStatus"
+        ]
+      },
+      "RoomCommandResult": {
+        "type": "object",
+        "properties": {
+          "allocationRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "refId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "effectiveVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "occupancyStatus": {
+            "type": "string",
+            "enum": [
+              "BLOCKED",
+              "RELEASED",
+              "NONE"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "APPLIED",
+              "ALREADY_APPLIED",
+              "STALE"
+            ]
+          }
+        },
+        "required": [
+          "allocationRef",
+          "refId",
+          "effectiveVersion",
+          "occupancyStatus",
+          "result"
+        ]
+      },
+      "ResponseRoomForApplication": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "data": {
+            "$ref": "#/components/schemas/RoomDetail"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "ResponseApplyRoomCommand": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "data": {
+            "$ref": "#/components/schemas/RoomCommandResult"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "ResponseAllocationState": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "data": {
+            "$ref": "#/components/schemas/AllocationState"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      }
+    }
+  }
+}
