@@ -35,3 +35,11 @@ curl -s localhost:8083/v3/api-docs > snapshots/m3-openapi.json
 | 端点（M3） | 说明 |
 |---|---|
 | 通知发送接口（供 M1 预约提醒调用） | 待 M3 组细化需求后补充快照 |
+
+## M2 S1 评审候选（2026-11-01）
+
+- [评审包](m2-contract-review.md) 汇总 G01～G04 的具体字段、原子性、身份、院系、通知和脱敏问题。
+- snapshots/m2-openapi.json 是 M2 的完整候选 API 面；m1/m3 快照仅包含 M2 所依赖的协作子集。
+- 三份文件均为 DRAFT_UNREVIEWED，不是运行导出或已接受契约；不表示 M1/M3 已同意或已有实现。
+- 仅供评审，不直接修改 common 的 DTO/验签行为；后续按既有流程评审后实施。
+- M2 的 ContractSnapshotTest 校验引用、版本、幂等、归属与服务身份约定；这些文件检查不等于接口安全和真实集成测试。
