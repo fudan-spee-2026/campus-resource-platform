@@ -112,3 +112,5 @@ campus-resource-platform/
 ## TASK-05A-I 私有 outbox（2026-11-02，用户已验收）
 
 M2 integration/OutboxStore 提供事务入队、幂等、分批领取/租约、结果确认/重试及未发送取消；OutboxPayload 规范化业务 JSON，OutboxPolicy 与 config/OutboxConfiguration 绑定本地策略。复用现有 JDBC/Spring 事务，无新依赖或 HTTP worker。V4__integration_outbox.sql 为新增存储，原 V1 不改。设计及迁移顺序见 [ADR-007](decisions/ADR-007-m2-private-outbox.md)，[实施/验收记录](verification/m2-task-05ai-2026-11-02.md) 包含局部计划 CR-004。
+
+TASK-05A-I-E 增量（2026-11-03，用户已验收）：integration/OutboxExecutor 为显式构造的单次执行器；发送在事务外，本地结果和任务完成同事务。无生产 Delivery、定时器或自动注册；真实 MySQL/子 JVM 恢复验证见 [本批记录](verification/m2-task-05ai-executor-2026-11-03.md)。
