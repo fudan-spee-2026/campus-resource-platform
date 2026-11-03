@@ -88,7 +88,7 @@ public class CheckinService {
                 booking.setStatus(Booking.STATUS_CHECKED_IN);
                 booking.setCheckinTime(now);
                 bookingMapper.updateById(booking);
-                return booking;
+                return bookingMapper.selectById(booking.getId()); // 回读 DB 默认列
             }
         }
         throw new BusinessException(CommonErrorCode.NOT_FOUND,

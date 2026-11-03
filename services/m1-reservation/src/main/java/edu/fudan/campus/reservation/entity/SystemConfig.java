@@ -23,6 +23,7 @@ public class SystemConfig {
     private String configKey;
     private String configValue;
     private String description;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private LocalDateTime updatedAt;
 
     public String getConfigKey() { return configKey; }

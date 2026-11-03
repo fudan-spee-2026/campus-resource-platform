@@ -100,7 +100,8 @@ public class ReservationService {
             // 第二层兜底裁决：并发竞争落败
             throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "该座位时段已被占用");
         }
-        return booking;
+        // 回读 DB 默认列（createdAt/updatedAt），响应不出现 null
+        return bookingMapper.selectById(booking.getId());
     }
 
     /** 校验整点区间：范围、长度上限（可调）、教室开放时间窗。 */

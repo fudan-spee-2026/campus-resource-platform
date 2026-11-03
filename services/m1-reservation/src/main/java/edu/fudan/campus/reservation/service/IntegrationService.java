@@ -67,6 +67,10 @@ public class IntegrationService {
     public BlockOutcome block(RoomBlockRequest request) {
         RoomAllocationCommand seen = commandLogger.findByRefId(request.refId());
         if (seen != null) {
+            if (RoomAllocationCommand.RESULT_REJECTED.equals(seen.getResult())) {
+                // 重放被拒命令：复现原拒绝（同错误码 + HTTP 409），不得静默返回 200
+                throw new BusinessException(codeOf(seen.getErrorCode()));
+            }
             // 幂等重放：返回首次结果（APPLIED→ALREADY_APPLIED），状态取当前权威
             return BlockOutcome.replay(seen, allocationStatus(parseAllocationRef(request.refId())));
         }
@@ -74,6 +78,16 @@ public class IntegrationService {
             return applyBlock(request);
         }
         return applyRelease(request);
+    }
+
+    /** 记录的错误码 → 枚举（重放拒绝时复现）。 */
+    private M1ErrorCode codeOf(Integer code) {
+        for (M1ErrorCode e : M1ErrorCode.values()) {
+            if (e.getCode() == code) {
+                return e;
+            }
+        }
+        return M1ErrorCode.RESOURCE_CONFLICT;
     }
 
     private BlockOutcome applyBlock(RoomBlockRequest request) {

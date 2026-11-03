@@ -36,7 +36,9 @@ public class Room {
     private LocalTime closeTime;
     /** 0=停用 1=启用 */
     private Integer status;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private LocalDateTime createdAt;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private LocalDateTime updatedAt;
 
     public Long getId() {

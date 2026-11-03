@@ -37,7 +37,9 @@ public class Booking {
     private Integer status;
     private LocalDateTime checkinTime;
     private String cancelReason;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private LocalDateTime createdAt;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }

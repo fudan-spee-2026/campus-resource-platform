@@ -50,6 +50,6 @@ public class ConfigService {
         }
         config.setConfigValue(value.trim());
         configMapper.updateById(config);
-        return config;
+        return configMapper.selectById(key); // 回读 ON UPDATE 刷新的 updatedAt
     }
 }

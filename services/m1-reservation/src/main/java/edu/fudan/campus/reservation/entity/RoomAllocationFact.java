@@ -31,6 +31,7 @@ public class RoomAllocationFact {
     private Integer hourSlot;
     private String state;
     private Integer version;
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private LocalDateTime updatedAt;
     private LocalDateTime createdAt;
 
