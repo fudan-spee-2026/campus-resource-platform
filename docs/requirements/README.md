@@ -13,12 +13,12 @@
 | 需求 ID | 描述 | 来源 | 实现位置 | 验证方式 | 状态 |
 |---|---|---|---|---|---|
 | R1-01 | 自习室及座位查询、条件筛选 | 任务书附件1 | m1 RoomController/SeatController（GET /rooms、/rooms/{id}/seats?hasPower=） | 待补充（接口层测试随 booking 联动补） | 进行中 |
-| R1-02 | 座位预约与冲突检测（整点、单次≤4h、参数可调） | 任务书附件1 | services/m1-reservation/booking | 待补充 | 未开始 |
-| R1-03 | 动态签到码生成与学生签到 | 任务书附件1 | services/m1-reservation/checkin | 待补充 | 未开始 |
+| R1-02 | 座位预约与冲突检测（整点、单次≤4h、参数可调） | 任务书附件1 | m1 ReservationService（双层防超卖：预检+UNIQUE 兜底） | 待补充（接口测试） | 进行中 |
+| R1-03 | 动态签到码生成与学生签到 | 任务书附件1 | m1 CheckinService（码轮换+录码签到） | 待补充（接口测试） | 进行中 |
 | R1-04 | 预约前 15 分钟 / 开始后 10 分钟提醒 | 任务书附件1 | m1 调度 + M3 通知组件 | 待补充 | 未开始 |
 | R1-05 | 开始后 15 分钟未签到自动取消、记录违约 | 任务书附件1 | m1 调度 | 待补充 | 未开始 |
-| R1-06 | 历史预约查询、再次预约 | 任务书附件1 | m1 booking | 待补充 | 未开始 |
-| R1-07 | 预约与座位利用统计 | 任务书附件1 | m1 | 待补充 | 未开始 |
+| R1-06 | 历史预约查询、再次预约 | 任务书附件1 | m1 ReservationController（GET /reservations、POST /{id}/repeat） | 待补充（接口测试） | 进行中 |
+| R1-07 | 预约与座位利用统计 | 任务书附件1 | m1 StatsController（粗口径，精确口径 TODO V7） | 待补充 | 进行中 |
 | RD-01 | 教室管理（登记/停用/开放时间/院系） | 分工方案 | m1 RoomService（登记+查询已建，停用待做） | 待补充 | 进行中 |
 | RD-02 | 座位管理（登记/停用/插座标记） | 分工方案 | m1 SeatService + V2__room_seat.sql（登记待做） | 待补充 | 进行中 |
 | R2-01 | 整教室预约申请（教室/时间/用途） | 任务书 | m2 application | 待补充 | 未开始 |
@@ -34,6 +34,6 @@
 | R3-04 | 完工验收（通过/驳回）与评价 | 任务书 | m3 acceptance | 待补充 | 未开始 |
 | RD-06 | 统一邮件通知服务 | 分工方案 | m3 notification + MailPit | 待补充 | 未开始 |
 | RD-07 | 操作审计公共组件 | 分工方案 | common/audit + 各服务 | 待补充 | 未开始 |
-| RX-01 | M2 审批通过 → M1 锁定教室时段；驳回/超时回滚 | 任务书 | m2 integration + common/contract | 待补充 | 未开始 |
-| RX-02 | M3 维修中 → M1 座位下架；验收通过恢复 | 任务书 | m3 integration + common/contract | 待补充 | 未开始 |
-| RX-03 | M1 座位状态记录写入来源（M1/M2/M3） | 任务书 | m1 booking 状态字段 | 待补充 | 未开始 |
+| RX-01 | M2 审批通过 → M1 锁定教室时段；驳回/超时回滚 | 任务书 | m1 IntegrationService.block + room_allocation_fact（教室级权威，A03）；扩展字段 TODO(A04) | 待补充（联调 E05/E06） | 进行中 |
+| RX-02 | M3 维修中 → M1 座位下架；验收通过恢复 | 任务书 | m1 IntegrationService.offShelf + repair_off_shelf；覆盖政策 TODO(A05) | 待补充（联调 E05） | 进行中 |
+| RX-03 | M1 座位状态记录写入来源（M1/M2/M3） | 任务书 | m1 seat_occupation.source + room_allocation_fact + booking.cancel_reason | 待补充 | 进行中 |

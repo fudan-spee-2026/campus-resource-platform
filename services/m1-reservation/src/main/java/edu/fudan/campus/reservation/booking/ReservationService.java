@@ -1,0 +1,237 @@
+package edu.fudan.campus.reservation.booking;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import edu.fudan.campus.common.exception.BusinessException;
+import edu.fudan.campus.common.exception.CommonErrorCode;
+import edu.fudan.campus.reservation.config.ConfigService;
+import edu.fudan.campus.reservation.config.SystemConfig;
+import edu.fudan.campus.reservation.error.M1ErrorCode;
+import edu.fudan.campus.reservation.integration.RepairOffShelf;
+import edu.fudan.campus.reservation.integration.RepairOffShelfMapper;
+import edu.fudan.campus.reservation.integration.RoomAllocationFact;
+import edu.fudan.campus.reservation.integration.RoomAllocationFactMapper;
+import edu.fudan.campus.reservation.room.Room;
+import edu.fudan.campus.reservation.room.RoomMapper;
+import edu.fudan.campus.reservation.seat.Seat;
+import edu.fudan.campus.reservation.seat.SeatMapper;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 个人座位预约（R1-02/R1-05/R1-06）。
+ *
+ * <p>双层防超卖：应用层预检（整教室事实/维修/个人占格）+ UNIQUE(seat_id,date,hour_slot) 兜底。
+ *
+ * <p>TODO(V5 调度)：提醒扫描（前 15min/后 10min）与违约取消（后 15min）——参数见
+ * system_config，逻辑随 NotificationOutbox 投递一起实现。
+ * TODO(C08)：院系限定校验——room.department 非空时仅本院系可约，待 JWT 携带 departmentCode 后启用。
+ */
+@Service
+public class ReservationService {
+
+    private final BookingMapper bookingMapper;
+    private final SeatOccupationMapper occupationMapper;
+    private final SeatMapper seatMapper;
+    private final RoomMapper roomMapper;
+    private final RoomAllocationFactMapper allocationFactMapper;
+    private final RepairOffShelfMapper repairMapper;
+    private final ConfigService configService;
+    private final NotificationOutboxService outboxService;
+
+    public ReservationService(BookingMapper bookingMapper,
+                              SeatOccupationMapper occupationMapper,
+                              SeatMapper seatMapper,
+                              RoomMapper roomMapper,
+                              RoomAllocationFactMapper allocationFactMapper,
+                              RepairOffShelfMapper repairMapper,
+                              ConfigService configService,
+                              NotificationOutboxService outboxService) {
+        this.bookingMapper = bookingMapper;
+        this.occupationMapper = occupationMapper;
+        this.seatMapper = seatMapper;
+        this.roomMapper = roomMapper;
+        this.allocationFactMapper = allocationFactMapper;
+        this.repairMapper = repairMapper;
+        this.configService = configService;
+        this.outboxService = outboxService;
+    }
+
+    /** 直查（避免与 RoomService 循环依赖）：启用中教室，否则 NOT_FOUND。 */
+    private Room requireEnabledRoom(Long roomId) {
+        Room room = roomMapper.selectById(roomId);
+        if (room == null || room.getStatus() != Room.STATUS_ENABLED) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND, "教室不存在或未开放：" + roomId);
+        }
+        return room;
+    }
+
+    /** 创建预约（R1-02）：校验 + 预检 + 占格写入，同事务。 */
+    @Transactional
+    public Booking create(String userId, Long seatId, LocalDate date, int startHour, int endHour) {
+        Seat seat = seatMapper.selectById(seatId);
+        if (seat == null || seat.getStatus() != Seat.STATUS_ENABLED) {
+            throw new BusinessException(M1ErrorCode.SEAT_NOT_FOUND);
+        }
+        Room room = requireEnabledRoom(seat.getRoomId());
+        validateHours(room, date, startHour, endHour);
+        precheckConflicts(seat, date, startHour, endHour);
+
+        Booking booking = new Booking();
+        booking.setUserId(userId);
+        booking.setSeatId(seat.getId());
+        booking.setRoomId(room.getId());
+        booking.setDate(date);
+        booking.setStartHour(startHour);
+        booking.setEndHour(endHour);
+        booking.setStatus(Booking.STATUS_PENDING_SIGNIN);
+        try {
+            bookingMapper.insert(booking);
+            for (int slot = startHour; slot < endHour; slot++) {
+                SeatOccupation occupation = new SeatOccupation();
+                occupation.setSeatId(seat.getId());
+                occupation.setRoomId(room.getId());
+                occupation.setDate(date);
+                occupation.setHourSlot(slot);
+                occupation.setSource(SeatOccupation.SOURCE_SELF);
+                occupation.setBookingId(booking.getId());
+                occupationMapper.insert(occupation);
+            }
+        } catch (DuplicateKeyException e) {
+            // 第二层兜底裁决：并发竞争落败
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "该座位时段已被占用");
+        }
+        return booking;
+    }
+
+    /** 校验整点区间：范围、长度上限（可调）、教室开放时间窗。 */
+    private void validateHours(Room room, LocalDate date, int startHour, int endHour) {
+        if (date == null || startHour < 0 || endHour > 24 || startHour >= endHour) {
+            throw new BusinessException(CommonErrorCode.BAD_REQUEST, "时段非法（整点 0-24，start<end）");
+        }
+        int maxHours = configService.getInt(SystemConfig.KEY_MAX_HOURS, 4);
+        if (endHour - startHour > maxHours) {
+            throw new BusinessException(CommonErrorCode.BAD_REQUEST,
+                    "单次预约最多 " + maxHours + " 小时");
+        }
+        if (date.isBefore(LocalDate.now())) {
+            throw new BusinessException(CommonErrorCode.BAD_REQUEST, "不能预约过去的时段");
+        }
+        int open = room.getOpenTime().getHour();
+        int close = room.getCloseTime().getHour() == 0 ? 24 : room.getCloseTime().getHour();
+        for (int slot = startHour; slot < endHour; slot++) {
+            if (slot < open || slot + 1 > close) {
+                throw new BusinessException(M1ErrorCode.OUT_OF_OPEN_HOURS,
+                        room.getName() + " 开放时间 " + room.getOpenTime() + "-" + room.getCloseTime());
+            }
+        }
+    }
+
+    /** 第一层预检（友好报错）：整教室事实 / 维修状态 / 个人占格。 */
+    private void precheckConflicts(Seat seat, LocalDate date, int startHour, int endHour) {
+        Long blocked = allocationFactMapper.selectCount(new LambdaQueryWrapper<RoomAllocationFact>()
+                .eq(RoomAllocationFact::getRoomId, seat.getRoomId())
+                .eq(RoomAllocationFact::getDate, date)
+                .eq(RoomAllocationFact::getState, RoomAllocationFact.STATE_BLOCKED)
+                .between(RoomAllocationFact::getHourSlot, startHour, endHour - 1));
+        if (blocked > 0) {
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "该教室此时段已被整教室预约");
+        }
+        Long repairing = repairMapper.selectCount(new LambdaQueryWrapper<RepairOffShelf>()
+                .eq(RepairOffShelf::getRoomId, seat.getRoomId())
+                .eq(RepairOffShelf::getState, RepairOffShelf.STATE_OFF_SHELF));
+        if (repairing > 0) {
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "该教室维修下架中");
+        }
+        Long occupied = occupationMapper.selectCount(new LambdaQueryWrapper<SeatOccupation>()
+                .eq(SeatOccupation::getSeatId, seat.getId())
+                .eq(SeatOccupation::getDate, date)
+                .between(SeatOccupation::getHourSlot, startHour, endHour - 1));
+        if (occupied > 0) {
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "该座位时段已被占用");
+        }
+    }
+
+    public Booking requireOwn(String userId, Long bookingId) {
+        Booking booking = bookingMapper.selectById(bookingId);
+        if (booking == null || !booking.getUserId().equals(userId)) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND, "预约不存在");
+        }
+        return booking;
+    }
+
+    /** 取消本人预约（开始前）。 */
+    @Transactional
+    public Booking cancelOwn(String userId, Long bookingId) {
+        Booking booking = requireOwn(userId, bookingId);
+        if (booking.getStatus() != Booking.STATUS_PENDING_SIGNIN
+                || !LocalDateTime.now().isBefore(booking.getDate().atTime(booking.getStartHour(), 0, 0))) {
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "预约已开始或已取消，无法取消");
+        }
+        return cancel(booking, Booking.CANCEL_USER);
+    }
+
+    /** 再次预约（R1-06）：按原座位/时段重放（日期可覆盖），重新过全部校验。 */
+    @Transactional
+    public Booking repeat(String userId, Long bookingId, LocalDate newDate) {
+        Booking origin = requireOwn(userId, bookingId);
+        return create(userId, origin.getSeatId(),
+                newDate != null ? newDate : origin.getDate(),
+                origin.getStartHour(), origin.getEndHour());
+    }
+
+    public List<Booking> listMine(String userId, Integer status) {
+        return bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getUserId, userId)
+                .eq(status != null, Booking::getStatus, status)
+                .orderByDesc(Booking::getDate).orderByDesc(Booking::getStartHour));
+    }
+
+    /** 取消并释放占格（取消原因进 cancel_reason，溯源）。 */
+    public Booking cancel(Booking booking, String reason) {
+        booking.setStatus(Booking.STATUS_CANCELLED);
+        booking.setCancelReason(reason);
+        bookingMapper.updateById(booking);
+        occupationMapper.delete(new LambdaQueryWrapper<SeatOccupation>()
+                .eq(SeatOccupation::getBookingId, booking.getId()));
+        return booking;
+    }
+
+    /**
+     * 清退某教室未来的全部待签到预约（维修下架/教室停用），逐单发通知。
+     */
+    public List<Booking> cancelFutureByRoom(Long roomId, String reason, String notifyType) {
+        List<Booking> future = bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getRoomId, roomId)
+                .eq(Booking::getStatus, Booking.STATUS_PENDING_SIGNIN)
+                .ge(Booking::getDate, LocalDate.now()));
+        return cancelEach(future, reason, notifyType);
+    }
+
+    /** 清退某座位未来的全部待签到预约（座位停用）。 */
+    public List<Booking> cancelFutureBySeat(Long seatId, String reason, String notifyType) {
+        List<Booking> future = bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getSeatId, seatId)
+                .eq(Booking::getStatus, Booking.STATUS_PENDING_SIGNIN)
+                .ge(Booking::getDate, LocalDate.now()));
+        return cancelEach(future, reason, notifyType);
+    }
+
+    private List<Booking> cancelEach(List<Booking> bookings, String reason, String notifyType) {
+        List<Booking> cancelled = new ArrayList<>();
+        for (Booking booking : bookings) {
+            cancelled.add(cancel(booking, reason));
+            Room room = roomMapper.selectById(booking.getRoomId());
+            Seat seat = seatMapper.selectById(booking.getSeatId());
+            outboxService.enqueue(notifyType, booking,
+                    room == null ? null : room.getName(),
+                    seat == null ? null : seat.getSeatNo());
+        }
+        return cancelled;
+    }
+}
