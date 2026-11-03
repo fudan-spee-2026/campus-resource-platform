@@ -8,7 +8,8 @@ services:
     image: mysql:8.4
     container_name: campus-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:root123}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      TZ: Asia/Shanghai   # CURRENT_TIMESTAMP 用本地时区，与连接串 serverTimezone 一致
     ports:
       - "3306:3306"
     volumes:
