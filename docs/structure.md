@@ -21,20 +21,19 @@ campus-resource-platform/
 │
 ├── services/
 │   │
-│   ├── m1-reservation/             # M1：座位预约服务（分层包结构，2026-11-03 调整；M2/M3 维持按功能分包）
+│   ├── m1-reservation/             # M1：座位预约服务
 │   │   ├── pom.xml
 │   │   ├── Dockerfile
 │   │   └── src/
 │   │       ├── main/
 │   │       │   ├── java/edu/fudan/campus/reservation/
 │   │       │   │   ├── ReservationApplication.java
-│   │       │   │   ├── controller/  # REST 层：预约/签到/教室座位/管理/统计/integration
-│   │       │   │   ├── service/     # 业务层：预约冲突裁决、签到、占用裁决、发件箱、参数
-│   │       │   │   ├── mapper/      # MyBatis-Plus Mapper（@Mapper 逐个标注）
-│   │       │   │   ├── entity/      # 表实体（booking/占用/签到码/发件箱/占用事实等）
-│   │       │   │   ├── dto/         # 请求/响应 record
-│   │       │   │   ├── error/       # M1 业务错误码（A08 码表）
-│   │       │   │   └── config/      # SecurityConfig、全局异常处理
+│   │       │   │   ├── room/       # 教室管理（D）
+│   │       │   │   ├── seat/       # 座位管理（D）
+│   │       │   │   ├── booking/    # 座位预约
+│   │       │   │   ├── checkin/    # 签到与违约
+│   │       │   │   ├── integration/# M2/M3 状态写回接口
+│   │       │   │   └── config/     # 配置类
 │   │       │   └── resources/
 │   │       │       ├── application.yml
 │   │       │       ├── mapper/     # MyBatis XML（如需）
