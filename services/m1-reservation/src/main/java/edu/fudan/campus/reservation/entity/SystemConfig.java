@@ -18,6 +18,7 @@ public class SystemConfig {
     public static final String KEY_REMIND_AFTER = "remind.after-start-minutes";
     public static final String KEY_NOSHOW_CANCEL = "noshow.cancel-after-minutes";
     public static final String KEY_CODE_ROTATE = "checkin.code-rotate-seconds";
+    public static final String KEY_CHECKIN_PRE_WINDOW = "checkin.pre-window-minutes";
 
     @TableId
     private String configKey;
