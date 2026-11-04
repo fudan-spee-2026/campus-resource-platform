@@ -1,0 +1,7 @@
+package edu.fudan.campus.maintenance.repair;
+
+import java.time.Instant;
+
+public record WorkOrderHistory(long id, long workOrderId, String action, String operatorId,
+                               WorkOrderStatus toStatus, Instant occurredAt) {
+}
