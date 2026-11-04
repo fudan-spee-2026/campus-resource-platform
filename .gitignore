@@ -24,6 +24,7 @@ logs/
 *.log
 tmp/
 .cache/
+local
 
 # ---- 环境与敏感信息 ----
 .env
