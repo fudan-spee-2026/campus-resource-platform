@@ -2,6 +2,11 @@
 
 > 治理规则见 AGENTS.md §4。跨模块 API 变更流程：**先改契约快照 → 组内评审 → 再改实现**。
 
+## 待评审材料
+
+- [M3 对 M2 外部协作清单的逐项回复草案](m3-collaboration-reply.md)：C01～C12、B01～B08，附权限、服务身份、通知、审计与联调建议；尚未确认，不是已实现接口或正式契约。
+- [M2 外部协作确认清单 v1（输入归档）](review-inputs/M2外部协作确认清单-v1.md)：保留原文；其中引用的 M2 私有文档不保证存在于当前仓库。
+
 ## 快照存放
 
 `snapshots/m1-openapi.json`、`snapshots/m2-openapi.json`、`snapshots/m3-openapi.json`

@@ -51,6 +51,7 @@ docs/              需求 · 架构 · API 契约 · ADR · 课程材料
 
 ## 文档
 
+- M3：[开发计划](docs/m3/M3开发计划.md) · [验收清单](docs/m3/M3验收清单.md) · [首轮实现记录](docs/m3/M3首轮实现记录.md) · [跨组协作回复草案](docs/api/m3-collaboration-reply.md)
 - [技术选型报告](docs/技术选型报告.md) · [技术栈可行性报告](docs/技术栈可行性报告.md)
 - [架构设计](docs/architecture/README.md) · [跨模块接口契约](docs/api/README.md)
 - [决策记录 ADR](docs/decisions/) · [分工方案](docs/course/分工方案.md)
