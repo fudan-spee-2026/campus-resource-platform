@@ -52,6 +52,7 @@ class WorkOrderMySqlTest {
 
     @BeforeEach
     void clearFixtures() {
+        jdbc.update("DELETE FROM notification_intent");
         jdbc.update("DELETE FROM work_order_history");
         jdbc.update("DELETE FROM work_order");
         service = service(id -> new RoomDirectory.RoomSnapshot(id, "测试教室" + id));
@@ -130,7 +131,7 @@ class WorkOrderMySqlTest {
         var a = service.create(reporter, command("a"));
         var b = service.create(reporter, new CreateWorkOrder(102, "故障B", "b"));
         var c = service.create(actor("2002", REPORT, READ_SELF), command("c"));
-        // Assignment is a fixture only: this slice does not implement a dispatch command.
+        // Deliberately isolates query scoping; dispatch behavior is covered by WorkOrderDispatchMySqlTest.
         jdbc.update("UPDATE work_order SET assignee_id = ? WHERE id = ?", "3001", c.id());
         var page1 = service.list(reporter, query(WorkOrderQuery.Scope.SELF, 1, 1));
         assertThat(page1.total()).isEqualTo(2);
@@ -180,7 +181,7 @@ class WorkOrderMySqlTest {
     @Test
     void flywayReplaysFromEmptyOnStartupAndSecondMigrateDoesNotReapplyScripts() {
         var created = service.create(reporter, command("r1"));
-        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(service.detail(reporter, created.id()).history()).hasSize(1);
     }

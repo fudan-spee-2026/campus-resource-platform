@@ -1,5 +1,9 @@
 package edu.fudan.campus.maintenance.repair.persistence;
 
+import edu.fudan.campus.common.exception.BusinessException;
+import edu.fudan.campus.common.exception.CommonErrorCode;
+import edu.fudan.campus.maintenance.dispatch.AssignWorkOrder;
+import edu.fudan.campus.maintenance.dispatch.WorkOrderAssignmentStore;
 import edu.fudan.campus.maintenance.repair.CreateWorkOrder;
 import edu.fudan.campus.maintenance.repair.RoomDirectory;
 import edu.fudan.campus.maintenance.repair.WorkOrder;
@@ -20,7 +24,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 @Repository
-public class MyBatisWorkOrderStore implements WorkOrderStore {
+public class MyBatisWorkOrderStore implements WorkOrderStore, WorkOrderAssignmentStore {
     private final WorkOrderSqlMapper mapper;
 
     public MyBatisWorkOrderStore(WorkOrderSqlMapper mapper) {
@@ -77,5 +81,28 @@ public class MyBatisWorkOrderStore implements WorkOrderStore {
         var items = mapper.list(actor.userId(), query, query.offset()).stream()
                 .map(WorkOrderRow::toDomain).toList();
         return new WorkOrderPage(items, total, query.page(), query.size());
+    }
+
+    @Override
+    public Optional<WorkOrder> findForAssignment(long id) {
+        return Optional.ofNullable(mapper.findById(id)).map(WorkOrderRow::toDomain);
+    }
+
+    @Override
+    @Transactional
+    public WorkOrder assign(WorkOrder before, WorkOrderActor actor, AssignWorkOrder command,
+                            Instant now, Instant firstDeadline) {
+        var toStatus = before.status() == WorkOrderStatus.REPORTED
+                ? WorkOrderStatus.ASSIGNED : before.status();
+        var timestamp = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+        if (mapper.assign(before, command, toStatus, timestamp,
+                LocalDateTime.ofInstant(firstDeadline, ZoneOffset.UTC)) != 1) {
+            throw new BusinessException(CommonErrorCode.CONFLICT, "工单已更新，请刷新后重试");
+        }
+        var after = mapper.findById(before.id());
+        String action = before.status() == WorkOrderStatus.REPORTED ? "ASSIGNED" : "REASSIGNED";
+        mapper.insertAssignmentHistory(before, after, actor.userId(), action, command.reason(), timestamp);
+        mapper.insertAssignmentIntent(before, after, action, timestamp);
+        return after.toDomain();
     }
 }

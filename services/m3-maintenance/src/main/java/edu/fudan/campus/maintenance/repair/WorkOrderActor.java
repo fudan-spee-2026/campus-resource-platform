@@ -11,6 +11,8 @@ public record WorkOrderActor(String userId, String displayName, Set<String> perm
     public static final String READ_SELF = "maintenance:read:self";
     public static final String READ_ASSIGNED = "maintenance:read:assigned";
     public static final String READ_ALL = "maintenance:read:all";
+    public static final String DISPATCH = "maintenance:dispatch";
+    public static final String WORK = "maintenance:work";
 
     public WorkOrderActor {
         if (userId == null || !userId.matches("[1-9][0-9]{0,18}")) {
@@ -44,5 +46,16 @@ public record WorkOrderActor(String userId, String displayName, Set<String> perm
         return permissions.contains(READ_ALL)
                 || (permissions.contains(READ_SELF) && userId.equals(order.reporterId()))
                 || (permissions.contains(READ_ASSIGNED) && userId.equals(order.assigneeId()));
+    }
+
+    /** Future worker commands must also compare the order version in their write transaction. */
+    public void requireCurrentWorker(WorkOrder order) {
+        require(WORK);
+        if (!canRead(order)) {
+            throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        }
+        if (!userId.equals(order.assigneeId())) {
+            throw new BusinessException(CommonErrorCode.FORBIDDEN);
+        }
     }
 }

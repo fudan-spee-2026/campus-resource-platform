@@ -172,7 +172,7 @@ class WorkOrderServiceTest {
     private static WorkOrder order(String reporter, String assignee, CreateWorkOrder command) {
         return new WorkOrder(1, command.roomId(), "A101", reporter, "测试用户", assignee,
                 command.description(), command.clientRequestId(), command.requestHash(),
-                WorkOrderStatus.REPORTED, 0, NOW);
+                WorkOrderStatus.REPORTED, 0, NOW, null, null);
     }
 
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action,

@@ -20,10 +20,14 @@ public class WorkOrderRow {
     public WorkOrderStatus status;
     public long version;
     public LocalDateTime createdAt;
+    public LocalDateTime firstAssignedAt;
+    public LocalDateTime deadlineAt;
 
     WorkOrder toDomain() {
         return new WorkOrder(id, roomId, roomName, reporterId, reporterName, assigneeId,
                 description, clientRequestId, requestHash, status, version,
-                createdAt.toInstant(ZoneOffset.UTC));
+                createdAt.toInstant(ZoneOffset.UTC),
+                firstAssignedAt == null ? null : firstAssignedAt.toInstant(ZoneOffset.UTC),
+                deadlineAt == null ? null : deadlineAt.toInstant(ZoneOffset.UTC));
     }
 }

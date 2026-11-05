@@ -1,5 +1,7 @@
 package edu.fudan.campus.maintenance.repair.persistence;
 
+import edu.fudan.campus.maintenance.dispatch.AssignWorkOrder;
+import edu.fudan.campus.maintenance.repair.WorkOrder;
 import edu.fudan.campus.maintenance.repair.WorkOrderHistory;
 import edu.fudan.campus.maintenance.repair.WorkOrderQuery;
 import edu.fudan.campus.maintenance.repair.WorkOrderStatus;
@@ -8,6 +10,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -38,8 +41,9 @@ public interface WorkOrderSqlMapper {
     int insert(WorkOrderRow row);
 
     @Insert("""
-            INSERT INTO work_order_history (work_order_id, action, operator_id, to_status, occurred_at)
-            VALUES (#{id}, 'CREATED', #{reporterId}, #{status}, #{createdAt})
+            INSERT INTO work_order_history
+                (work_order_id, action, operator_id, to_status, occurred_at, resulting_version)
+            VALUES (#{id}, 'CREATED', #{reporterId}, #{status}, #{createdAt}, #{version})
             """)
     int insertCreationHistory(WorkOrderRow row);
 
@@ -48,6 +52,37 @@ public interface WorkOrderSqlMapper {
 
     @Select("SELECT * FROM work_order WHERE id = #{id}")
     WorkOrderRow findById(long id);
+
+    @Update("""
+            UPDATE work_order
+            SET assignee_id = #{command.assigneeId}, status = #{toStatus}, version = version + 1,
+                first_assigned_at = COALESCE(first_assigned_at, #{now}),
+                deadline_at = COALESCE(deadline_at, #{deadline})
+            WHERE id = #{before.id} AND version = #{command.expectedVersion}
+              AND status = #{before.status} AND (assignee_id <=> #{before.assigneeId})
+            """)
+    int assign(@Param("before") WorkOrder before, @Param("command") AssignWorkOrder command,
+               @Param("toStatus") WorkOrderStatus toStatus, @Param("now") LocalDateTime now,
+               @Param("deadline") LocalDateTime deadline);
+
+    @Insert("""
+            INSERT INTO work_order_history
+                (work_order_id, action, operator_id, from_status, to_status,
+                 from_assignee_id, to_assignee_id, reason, resulting_version, occurred_at)
+            VALUES (#{before.id}, #{action}, #{operatorId}, #{before.status}, #{after.status},
+                    #{before.assigneeId}, #{after.assigneeId}, #{reason}, #{after.version}, #{now})
+            """)
+    int insertAssignmentHistory(@Param("before") WorkOrder before, @Param("after") WorkOrderRow after,
+                                @Param("operatorId") String operatorId, @Param("action") String action,
+                                @Param("reason") String reason, @Param("now") LocalDateTime now);
+
+    @Insert("""
+            INSERT INTO notification_intent
+                (work_order_id, work_order_version, event_type, previous_assignee_id, assignee_id, occurred_at)
+            VALUES (#{before.id}, #{after.version}, #{action}, #{before.assigneeId}, #{after.assigneeId}, #{now})
+            """)
+    int insertAssignmentIntent(@Param("before") WorkOrder before, @Param("after") WorkOrderRow after,
+                               @Param("action") String action, @Param("now") LocalDateTime now);
 
     @Select("SELECT * FROM work_order_history WHERE work_order_id = #{id} ORDER BY occurred_at, id")
     List<HistoryRow> history(long id);
@@ -67,10 +102,16 @@ public interface WorkOrderSqlMapper {
         public String operatorId;
         public WorkOrderStatus toStatus;
         public LocalDateTime occurredAt;
+        public WorkOrderStatus fromStatus;
+        public String fromAssigneeId;
+        public String toAssigneeId;
+        public String reason;
+        public Long resultingVersion;
 
         WorkOrderHistory toDomain() {
             return new WorkOrderHistory(id, workOrderId, action, operatorId, toStatus,
-                    occurredAt.toInstant(ZoneOffset.UTC));
+                    occurredAt.toInstant(ZoneOffset.UTC), fromStatus, fromAssigneeId,
+                    toAssigneeId, reason, resultingVersion);
         }
     }
 }
