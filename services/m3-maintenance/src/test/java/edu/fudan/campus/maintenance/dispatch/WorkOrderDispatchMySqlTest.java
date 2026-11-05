@@ -171,14 +171,17 @@ class WorkOrderDispatchMySqlTest {
     @ValueSource(strings = {"work_order_history", "notification_intent"})
     void insertionFailureRollsBackAssignmentVersionHistoryAndIntent(String failingTable) {
         var created = create("rollback");
-        // Real database failure after the CAS; does not mock the store/mapper or transaction.
-        jdbc.execute("CREATE TRIGGER reject_assignment BEFORE INSERT ON " + failingTable
-                + " FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected assignment insert failure'");
+        // Real database failure after the CAS, using only the test schema's ALTER privilege.
+        // Unlike triggers, CHECK injection does not require SUPER when binary logging is enabled.
+        String column = failingTable.equals("work_order_history") ? "action" : "event_type";
+        jdbc.execute("ALTER TABLE " + failingTable + " ADD CONSTRAINT injected_assignment_failure CHECK ("
+                + column + " NOT IN ('ASSIGNED', 'REASSIGNED'))");
         try {
             assertThatThrownBy(() -> dispatch.assign(admin, created.id(), command("3001", 0, null)))
-                    .isInstanceOf(DataAccessException.class);
+                    .isInstanceOf(DataAccessException.class)
+                    .hasStackTraceContaining("injected_assignment_failure");
         } finally {
-            jdbc.execute("DROP TRIGGER reject_assignment");
+            jdbc.execute("ALTER TABLE " + failingTable + " DROP CHECK injected_assignment_failure");
         }
         assertThat(reporting.detail(admin, created.id()).order()).isEqualTo(created);
         assertCounts(1, 0);
