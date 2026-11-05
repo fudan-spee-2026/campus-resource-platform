@@ -8,6 +8,8 @@
 - **状态**只允许：`已实现 / 进行中 / 未开始 / 明确放弃（附原因）`
 - PR/MR 描述必须引用其覆盖的需求 ID；验收方式必须可执行（测试用例 / 演示步骤）
 
+M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清单](../m3/M3验收清单.md)，实际执行结果见 [M3 首轮实现记录](../m3/M3首轮实现记录.md) 与 [派单改派实现记录](../m3/M3派单改派实现记录.md)。设计候选仍待评审，用例设计和局部测试不代表整项需求已实现。
+
 ## 追踪矩阵
 
 | 需求 ID | 描述 | 来源 | 实现位置 | 验证方式 | 状态 |
@@ -28,8 +30,8 @@
 | RD-03 | 用户管理 | 分工方案 | m2 user | 待补充 | 未开始 |
 | RD-04 | 登录与 JWT 认证 | 分工方案 | m2 auth + common/security | 待补充 | 未开始 |
 | RD-05 | RBAC 角色权限 | 分工方案 | m2 rbac | 待补充 | 未开始 |
-| R3-01 | 故障上报 | 任务书 | m3 repair | 待补充 | 未开始 |
-| R3-02 | 派单与维修状态更新 | 任务书 | m3 dispatch | 待补充 | 未开始 |
+| R3-01 | 故障上报、查询与历史跟踪 | 任务书/分工方案 | m3 repair WorkOrderService + MyBatisWorkOrderStore；HTTP/身份/教室真实接入待补 | WorkOrderServiceTest、WorkOrderMySqlTest；范围见 M3 首轮实现记录 | 进行中 |
+| R3-02 | 派单与维修状态更新 | 任务书 | m3 dispatch WorkOrderDispatchService + MyBatisWorkOrderStore.assign；开工/完工与 HTTP/真实 M2 接入待补 | WorkOrderDispatchServiceTest 本地通过；MySQL 测试与 PR #8 CI 结果见派单改派实现记录 | 进行中 |
 | R3-03 | 维修超时自动升级 | 任务书 | m3 调度 | 待补充 | 未开始 |
 | R3-04 | 完工验收（通过/驳回）与评价 | 任务书 | m3 acceptance | 待补充 | 未开始 |
 | RD-06 | 统一邮件通知服务 | 分工方案 | m3 notification + MailPit | 待补充 | 未开始 |
