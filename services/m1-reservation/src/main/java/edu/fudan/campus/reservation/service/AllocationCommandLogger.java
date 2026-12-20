@@ -21,13 +21,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class AllocationCommandLogger {
 
     private final RoomAllocationCommandMapper commandMapper;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     public AllocationCommandLogger(RoomAllocationCommandMapper commandMapper) {
         this.commandMapper = commandMapper;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void rejection(edu.fudan.campus.common.contract.RoomBlockRequest request, String ref, int error) {
+        log(request.refId(), ref, request.roomId(), request.date(), toJson(request.hourSlots()),
+                request.action().name(), toJson(request), RoomAllocationCommand.RESULT_REJECTED, error);
+    }
+
+    public boolean released(String ref) {
+        return commandMapper.selectCount(new LambdaQueryWrapper<RoomAllocationCommand>()
+                .eq(RoomAllocationCommand::getAllocationRef, ref)
+                .eq(RoomAllocationCommand::getAction, "RELEASE")) > 0;
+    }
+
     public void log(String refId, String allocationRef, Long roomId, java.time.LocalDate date,
                     String hourSlotsJson, String action, String payloadJson,
                     String result, Integer errorCode) {
@@ -57,7 +68,7 @@ public class AllocationCommandLogger {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (Exception e) {
-            return "{}";
+            throw new IllegalArgumentException("占用命令序列化失败", e);
         }
     }
 }

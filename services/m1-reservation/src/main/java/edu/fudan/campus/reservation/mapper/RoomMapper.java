@@ -12,4 +12,6 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface RoomMapper extends BaseMapper<Room> {
+    @org.apache.ibatis.annotations.Select("SELECT * FROM room WHERE id=#{id} FOR UPDATE")
+    Room lock(long id);
 }

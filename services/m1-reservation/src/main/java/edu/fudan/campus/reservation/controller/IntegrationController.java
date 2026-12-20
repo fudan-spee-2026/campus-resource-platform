@@ -18,10 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 跨模块写回入口（RX-01/RX-02；契约见 docs/api/README.md 与 common/contract）。
  *
- * <p>TODO(C10/C11/E03)：待三组 ADR 落定服务 token 后收紧——
- * /integration/rooms/block 仅 m2-classroom 服务身份（permissions=[integration:rooms:block]），
- * /integration/rooms/off-shelf 仅 m3-maintenance，allocations 查询仅 m2。
- * TODO(A08)：拒绝路径（40901 等）目前 data 为空；快照冻结时评估 data 携带 BlockOutcome。
+ * M2 负责整室命令和查询，M3 负责维修命令。
  */
 @RestController
 @RequestMapping("/integration/rooms")

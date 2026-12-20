@@ -35,7 +35,7 @@ public class NotificationOutbox {
     private String notifyType;
     private Long bookingId;
     private String recipientUserId;
-    /** JSON 文本（MySQL JSON 列），TODO(B01) 按 M3 契约冻结结构 */
+    /** JSON 文本（MySQL JSON 列） */
     private String payload;
     private Integer status;
     private Integer retryCount;

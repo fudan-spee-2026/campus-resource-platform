@@ -19,12 +19,14 @@ import java.util.Objects;
 @Service
 public class SeatService {
 
+    private final org.springframework.jdbc.core.JdbcTemplate db;
     private final SeatMapper seatMapper;
     private final RoomService roomService;
     private final ReservationService reservationService;
 
     public SeatService(SeatMapper seatMapper, RoomService roomService,
-                       ReservationService reservationService) {
+                       ReservationService reservationService, org.springframework.jdbc.core.JdbcTemplate db) {
+        this.db = db;
         this.seatMapper = seatMapper;
         this.roomService = roomService;
         this.reservationService = reservationService;
@@ -35,20 +37,38 @@ public class SeatService {
      *
      * @param hasPower null=全部；true=仅有插座；false=仅无插座
      */
-    public List<SeatResponse> listSeats(Long roomId, Boolean hasPower) {
-        roomService.requireEnabledRoom(roomId);
+    public List<SeatResponse> listSeats(Long roomId, Boolean hasPower, java.time.LocalDate date,
+                                         Integer startHour, Integer endHour) {
+        Room room = roomService.requireEnabledRoom(roomId);
+        var actor = edu.fudan.campus.common.security.Actor.current();
+        if (!actor.canBook(room.getDepartment()) && !actor.has("seat:manage"))
+            throw new BusinessException(CommonErrorCode.FORBIDDEN);
+        java.util.Set<Long> busy = new java.util.HashSet<>();
+        if (date != null || startHour != null || endHour != null) {
+            if (date == null || startHour == null || endHour == null) throw new BusinessException(CommonErrorCode.BAD_REQUEST);
+            reservationService.validateHours(room, date, startHour, endHour);
+            if (db.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM room_allocation_fact WHERE room_id=? AND date=? AND state='BLOCKED'
+                    AND hour_slot>=? AND hour_slot<?)
+                    """, Boolean.class, roomId, date, startHour, endHour)) return List.of();
+            busy.addAll(db.queryForList("""
+                    SELECT seat_id FROM seat_occupation WHERE room_id=? AND date=? AND hour_slot>=? AND hour_slot<?
+                    """, Long.class, roomId, date, startHour, endHour));
+        }
+        if (db.queryForObject("SELECT EXISTS(SELECT 1 FROM repair_off_shelf WHERE room_id=? AND state=0)",
+                Boolean.class, roomId)) return List.of();
         return seatMapper.selectList(new LambdaQueryWrapper<Seat>()
                         .eq(Seat::getRoomId, roomId)
                         .eq(Seat::getStatus, Seat.STATUS_ENABLED)
                         .eq(hasPower != null, Seat::getHasPower, hasPower)
                         .orderByAsc(Seat::getSeatNo))
-                .stream().map(SeatResponse::from).toList();
+                .stream().filter(seat -> !busy.contains(seat.getId())).map(SeatResponse::from).toList();
     }
 
-    /** 批量登记座位（RD-02）；重复编号跳过。TODO(C07)：接入 JWT 后限 seat:manage。 */
-    @Transactional
+    /** 批量登记座位（RD-02）；重复编号跳过。*/
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public List<Seat> batchCreate(Long roomId, List<SeatItem> items) {
-        roomService.requireRoom(roomId);
+        roomService.lock(roomId);
         return items.stream().map(item -> {
             Long exists = seatMapper.selectCount(new LambdaQueryWrapper<Seat>()
                     .eq(Seat::getRoomId, roomId)
@@ -66,13 +86,16 @@ public class SeatService {
         }).filter(Objects::nonNull).toList();
     }
 
-    /** 座位维护（插座标记/停启用）；停用时清退未来预约（RD-02）。TODO(C07)：权限。 */
-    @Transactional
+    /** 座位维护（插座标记/停启用）；停用时清退未来预约（RD-02）。*/
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Seat update(Long seatId, Boolean hasPower, Integer status) {
         Seat seat = seatMapper.selectById(seatId);
         if (seat == null) {
             throw new BusinessException(CommonErrorCode.NOT_FOUND, "座位不存在：" + seatId);
         }
+        roomService.lock(seat.getRoomId());
+        seat = seatMapper.selectById(seatId);
+        if (status != null && status != 0 && status != 1) throw new BusinessException(CommonErrorCode.BAD_REQUEST);
         if (hasPower != null) {
             seat.setHasPower(hasPower);
         }

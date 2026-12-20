@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,8 +23,6 @@ import java.util.List;
 /**
  * 个人预约接口（R1-02/R1-05/R1-06；外部经 nginx 即 /api/m1/reservations）。
  *
- * <p>TODO(C02/C03)：身份暂时取 X-User-Id 头（网关注入），M2 登录/JWT 过滤链可用后
- * 改为 common JwtPrincipal（@RequestHeader 移除，禁止信任请求体身份字段）。
  */
 @RestController
 @RequestMapping("/reservations")
@@ -44,7 +42,7 @@ public class ReservationController {
     /** 创建预约（R1-02）：整点、≤max-hours、开放时间、冲突双层检测。 */
     @PostMapping
     public ResponseEntity<ApiResponse<ReservationResponse>> create(
-            @RequestHeader("X-User-Id") String userId,
+            @RequestAttribute("userId") String userId,
             @Valid @RequestBody ReservationCreateRequest request) {
         Booking booking = reservationService.create(userId, request.seatId(),
                 request.date(), request.startHour(), request.endHour());
@@ -55,7 +53,7 @@ public class ReservationController {
     /** 本人历史预约（R1-06）；status 可选过滤。 */
     @GetMapping
     public ApiResponse<List<ReservationResponse>> listMine(
-            @RequestHeader("X-User-Id") String userId,
+            @RequestAttribute("userId") String userId,
             @RequestParam(required = false) Integer status) {
         return ApiResponse.ok(reservationService.listMine(userId, status).stream()
                 .map(this::toResponse).toList());
@@ -64,21 +62,21 @@ public class ReservationController {
     /** 预约详情（本人）。 */
     @GetMapping("/{id}")
     public ApiResponse<ReservationResponse> get(
-            @RequestHeader("X-User-Id") String userId, @PathVariable Long id) {
+            @RequestAttribute("userId") String userId, @PathVariable Long id) {
         return ApiResponse.ok(toResponse(reservationService.requireOwn(userId, id)));
     }
 
     /** 取消本人预约（开始前）。 */
     @DeleteMapping("/{id}")
     public ApiResponse<ReservationResponse> cancel(
-            @RequestHeader("X-User-Id") String userId, @PathVariable Long id) {
+            @RequestAttribute("userId") String userId, @PathVariable Long id) {
         return ApiResponse.ok(toResponse(reservationService.cancelOwn(userId, id)));
     }
 
     /** 再次预约（R1-06）：原座位/时段重放，日期可覆盖。 */
     @PostMapping("/{id}/repeat")
     public ResponseEntity<ApiResponse<ReservationResponse>> repeat(
-            @RequestHeader("X-User-Id") String userId, @PathVariable Long id,
+            @RequestAttribute("userId") String userId, @PathVariable Long id,
             @RequestBody(required = false) RepeatRequest request) {
         Booking booking = reservationService.repeat(userId, id, request == null ? null : request.date());
         return ResponseEntity.created(URI.create("/reservations/" + booking.getId()))
