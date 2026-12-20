@@ -1,8 +1,8 @@
 # CI/CD 接入与验收
 
-[查看 CI 运行记录](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/ci.yml) · [工作流入口](../.github/workflows/ci.yml) · [ADR-010](../docs/decisions/ADR-010-ci-delivery.md) · [开发流程](../AGENTS.md)
+[查看 CI 运行记录](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/ci.yml) · [工作流入口](../.github/workflows/ci.yml) · [镜像交付](../docs/decisions/ADR-010-ci-delivery.md) · [前后端同版交付](../docs/decisions/ADR-012-web-delivery.md) · [开发流程](../AGENTS.md)
 
-**当前交付边界**。仓库已公开，main 保护已生效。测试和生产开关默认关闭，服务器凭据另行配置。CI 通过表示临时环境验收完成。确认服务器已更新还需检查部署作业、运行镜像和版本文件。开发依赖仍使用 compose.local.yml。
+**当前交付边界**。仓库已公开，main 保护已生效。测试和生产由独立的仓库变量控制，未设置时跳过部署。CI 通过表示临时环境验收完成。确认服务器已更新还需检查部署作业、运行镜像和版本文件。开发依赖仍使用 compose.local.yml。
 
 ## 触发与合并
 
@@ -16,7 +16,7 @@
 ```mermaid
 flowchart TD
     A[分支提交、PR、main、版本标签] --> B[ShellCheck、前端构建与浏览器测试、Maven verify]
-    B --> C[构建三个 Java 17 应用镜像]
+    B --> C[准备前端静态文件和三个 Java 17 应用镜像]
     C --> D[空库启动、预约验证、重建后查询]
     D --> E{目标及开关}
     E -->|普通分支、PR 或开关关闭| F[仅记录 CI 结果]
@@ -36,10 +36,11 @@ main 禁止直接推送、强推和删除。管理员同样受保护。PR 与主
 | 前端验证 | Node 24 安装锁定依赖、类型检查、生产构建和 Playwright 浏览器测试 | 查看失败用例与 [前端验收表](../frontend/README.md#验收表) |
 | Java 验证 | Java 17 和 `./mvnw -B -ntp verify`，执行 Testcontainers MySQL 测试 | 失败模块的 Surefire 输出、Docker 和依赖下载 |
 | [镜像及空库](bin/ci.sh) | 将三个已验证 JAR 封装为同一提交号的镜像。独立临时项目、空卷、随机密钥，检查两个环境的配置，短 JWT 和重复口令必须被拒 | [配置检查](bin/check-config.py)、[初始化脚本](mysql/init-server.sh)、Flyway 日志 |
+| [前端交付](bin/check-web.py) | 对比首页、深链接和所有 JS、CSS、图标与本次发布包的内容。缺失资源和未知 API 须返回 404。CI 用 [Chromium](../frontend/tests/nginx.mjs) 验证真实登录页与同源 M1 查询 | 检查只读挂载、文件权限和 nginx 配置 |
 | [网关业务验收](bin/smoke.sh) | 查询 HGX204 和带插座的 001 座位，预约次日时段，重复请求返回 40901，他人查询返回 404，取消后再次预约。重建应用后核对取消历史 | 查看失败的 HTTP 路径和响应码。仅 CI 在临时库写入和销毁数据 |
 | [服务器验收](bin/stack.sh) | 核对提交号、M1 教室列表、管理入口 403、M2/M3 与登录路由 401。三个库均须有成功迁移，各账号只能看到自己的业务库 | 检查 nginx、容器状态及本库 Flyway 记录。401 只证明路由到达安全过滤器，登录和工单未贯通，接入鉴权时同步更新 |
 
-任一必需步骤失败即停止后续交付。CI 单独保存前端静态制品，当前服务器发布包仍只交付后端。只在部署开启时上传三个应用镜像、版本文件和白名单配置。按本次运行的制品 ID 下载，在执行器及服务器分别验证 SHA-256。发布按环境串行，目标机再用文件锁互斥。各服务沿用本库命名数据卷。验收成功才更新 `/opt/campus/<环境>/current`。Compose 原地更新可能短暂中断，失败不会自动撤销已执行的迁移或已替换的容器。
+任一必需步骤失败即停止后续交付。CI 额外保留可单独下载的前端制品。开启部署后，完整发布包包含 `deploy/web/`、版本文件、白名单配置和 `images.tar`，覆盖三个应用镜像与 CI 已验收的 MySQL、nginx 和测试专用 MailPit。按本次运行的制品 ID 下载，在执行器及服务器分别验证 SHA-256。发布按环境串行，目标机再用文件锁互斥。各服务沿用本库命名数据卷。验收成功才更新 `/opt/campus/<环境>/current`。Compose 原地更新可能短暂中断，失败不会自动撤销已执行的迁移或已替换的容器。
 
 ## 首次接入服务器
 
@@ -50,13 +51,21 @@ main 禁止直接推送、强推和删除。管理员同样受保护。PR 与主
 | 部署账号可写目录 | `/opt/campus/test` | `/opt/campus/prod` |
 | SMTP | 内部 MailPit | 提供真实 SMTP 参数 |
 
-1. 测试和生产分别使用独立 Linux x86_64 主机、部署账号和密钥。安装 Docker Engine、支持 `up --wait` 的 Compose、Bash、Python 3、jq、curl、flock、GNU coreutils 和 tar。部署账号需有 Docker 权限。目标机需能获取 MySQL、nginx 和测试用 MailPit 镜像，无需 Maven 或源码。
+1. 测试和生产分别使用独立 Linux x86_64 主机、部署账号和密钥。安装 Docker Engine、支持 `up --wait` 的 Compose、Bash、Python 3、jq、curl、flock、GNU coreutils 和 tar。部署账号需有 Docker 权限。目标机从包内加载镜像，Compose 使用 `--pull never`。无需访问 Docker Hub 或安装 Maven、Node。
 2. 在 GitHub **Settings → Environments** 限制允许部署的分支或标签，再分别配置环境级 Secrets。填写 `DEPLOY_HOST`（域名或 IPv4）、`DEPLOY_USER`、可选的 `DEPLOY_PORT`（默认 22）、`DEPLOY_SSH_KEY`（专用私钥）和 `DEPLOY_KNOWN_HOSTS`（通过可信渠道核对过的主机公钥行，非默认端口使用 `[主机]:端口`）。保证托管执行器能经 SSH 访问目标机。不要在公开仓库连接常驻部署执行器或把密钥放入仓库级 secrets。见 [GitHub 安全说明](https://docs.github.com/en/actions/reference/security/secure-use)。
 3. 按 [空白模板](server.env.example) 在目标机仓库外创建环境文件，部署账号可读，权限 600 或 400。五个随机值各自单独执行一次 `openssl rand -hex 32`，保留原值供以后部署。禁止提交环境文件、展开后的 Compose 配置或真实凭据。初始化脚本仅在空卷执行。已有旧共享账号的卷需先备份并安排账号迁移，修改配置文件不会重设已有口令。
 4. 在 **Settings → Secrets and variables → Actions → Variables** 只打开测试开关，在 CI 选择 main 执行 Run workflow 或等待合入。部署会拒绝过期的 main 构建。检查部署摘要、三个 Flyway 版本和网关，再部署一次确认历史保留。
 5. 生产开关单独启用。确认管理员独占标签发布权限，在 main 历史中创建 `vX.Y.Z`，核对发布内容、备份和迁移兼容性，通过人工审批后部署。生产审批规则缺失或无法核验时阻止发布。记录版本号、提交、制品摘要及运行链接。
 
-首轮仅 nginx 绑定到 127.0.0.1:80，保留 SSH 隧道访问，80 端口需空闲。M1 仍信任用户请求头，只能使用测试身份。对外开放前需完成 HTTPS、用户及服务身份鉴权。隧道命令为 `ssh -N -L 18080:127.0.0.1:80 <用户>@<测试机>`，通过浏览器访问 `http://127.0.0.1:18080/revision.txt` 和 `/api/m1/rooms`。
+## 访问测试环境
+
+nginx 只监听服务器回环地址。使用已授权的个人 SSH 账号建立隧道，部署专用密钥不用于端口转发。已配置本机别名 `campus` 时运行以下命令，否则将别名替换为自己的 SSH 目标。
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18080:127.0.0.1:80 campus
+```
+
+在浏览器打开 [首页](http://127.0.0.1:18080/)，直接刷新 [我的预约](http://127.0.0.1:18080/bookings) 应加载同一版本页面。核对 [提交号](http://127.0.0.1:18080/revision.txt) 和 [M1 教室列表](http://127.0.0.1:18080/api/m1/rooms)。M2 登录仍未接通，页面显示登录入口。请勿输入真实账号口令。M1 仍信任用户请求头，仅限测试身份。对外开放前需完成 HTTPS、用户和服务身份鉴权。
 
 ## 查版本与回退
 
@@ -65,6 +74,7 @@ main 禁止直接推送、强推和删除。管理员同样受保护。PR 与主
 ```bash
 cd /opt/campus/test/current
 cat revision.txt
+python3 bin/check-web.py
 docker ps --filter label=com.docker.compose.project=campus-test --format '{{.Names}} {{.Image}} {{.Status}}'
 curl -fsS http://127.0.0.1/revision.txt
 curl -fsS http://127.0.0.1/api/m1/rooms | jq -e '.code == 0'

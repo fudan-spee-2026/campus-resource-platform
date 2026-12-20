@@ -14,6 +14,10 @@ if stage == "test":
 if set(services) != expected:
     sys.exit("服务列表不匹配")
 
+web = [v for v in services["nginx"]["volumes"] if v["target"] == "/srv/campus"]
+if len(web) != 1 or web[0]["type"] != "bind" or not web[0].get("read_only"):
+    sys.exit("nginx 需要只读挂载前端发布目录")
+
 db = services["mysql"]["environment"]
 secrets = [db["MYSQL_ROOT_PASSWORD"], services["m1"]["environment"]["JWT_SHARED_SECRET"]]
 for module in ("m1", "m2", "m3"):
