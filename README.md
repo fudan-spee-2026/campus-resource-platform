@@ -5,8 +5,8 @@
 | 模块 | 职责 | 端口 | 数据库 |
 |---|---|---:|---|
 | `common` | 公共库：统一响应 / 异常错误码 / JWT 验签 / 跨服务契约 DTO / 审计组件（不独立运行） | — | — |
-| `services/m1-reservation` | M1 自习座位预约 + 教室座位主数据（第一组） | 8081 | campus_m1 |
-| `services/m2-classroom` | M2 整教室预约审批 + 用户/登录/RBAC（第二组） | 8082 | campus_m2 |
+| `services/m1-reservation` | M1 自习预约、座位主数据、占用裁决与只读教室投影 | 8081 | campus_m1 |
+| `services/m2-classroom` | M2 整教室审批、用户与 RBAC，托管 D 公共教室目录 | 8082 | campus_m2 |
 | `services/m3-maintenance` | M3 物业报修工单 + 邮件通知/审计（第三组） | 8083 | campus_m3 |
 
 技术栈（锁定，[ADR-001](docs/decisions/ADR-001-spring-boot-3.5.16.md)）：Java 17 · Spring Boot 3.5.16 · MyBatis-Plus 3.5.16 · MySQL 8.4 LTS · Flyway · Spring Security + jjwt · springdoc 2.8.16。详见[技术选型报告](docs/技术选型报告.md)和[开发流程](AGENTS.md)。
@@ -15,6 +15,8 @@
 
 ## 快速开始
 
+[后端接入与验收](docs/backend.md)说明了共享目录、首次管理员、鉴权、通知与跨服务检查。三个进程需要同一份 `JWT_SHARED_SECRET`，通过环境变量传入。
+
 ```bash
 # 1. 本地依赖（MySQL 8.4 + MailPit；需 Docker）
 docker compose -f deploy/compose.local.yml up -d
@@ -22,11 +24,12 @@ docker compose -f deploy/compose.local.yml up -d
 # 2. 构建（统一走 Maven wrapper，版本 3.9.16）
 ./mvnw -B -ntp verify
 
-# 3. 启动服务（示例：M1；M2/M3 同理换 -pl）
-./mvnw spring-boot:run -pl services/m1-reservation
+# 3. 本机联调时为各终端设置服务地址，再分别运行三个 JAR
+export CAMPUS_M1_URL=http://localhost:8081 CAMPUS_M2_URL=http://localhost:8082 CAMPUS_M3_URL=http://localhost:8083
+java -jar services/m1-reservation/target/m1-reservation-*.jar
 ```
 
-- API 文档：`http://localhost:808x/swagger-ui.html`（M1=8081 / M2=8082 / M3=8083）
+- API 文档需登录凭证，地址为 `http://localhost:808x/swagger-ui.html`（M1=8081 / M2=8082 / M3=8083）
 - MailPit 收件箱：`http://localhost:8025`
 - 测试与生产使用 CI 验收后的发布包，配置及启用步骤见 [交付说明](deploy/README.md)
 
