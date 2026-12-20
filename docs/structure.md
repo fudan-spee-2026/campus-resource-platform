@@ -97,7 +97,7 @@ campus-resource-platform/
 ├── deploy/                         # 部署相关
 │   ├── compose.local.yml           # 本地 MySQL 等依赖
 │   ├── README.md                   # CI/CD 接入与回退
-│   ├── bin/                        # 打包、静态资源与网关验收、安装
+│   ├── bin/                        # 打包、Mac 测试发布、网关验收与安装
 │   ├── Dockerfile.runtime          # 封装已验证的 JAR
 │   ├── server.env.example          # 服务器空白配置
 │   ├── compose.services.yml        # 测试与生产共用服务定义
