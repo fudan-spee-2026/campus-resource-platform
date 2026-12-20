@@ -19,7 +19,7 @@ cp -R deploy/. "$release/"
 # Docker 以非 root 用户执行初始化和读取版本文件。
 chmod 755 "$release/mysql/init-server.sh"
 chmod 644 "$release/nginx/nginx.conf" "$release/revision.txt"
-# SSH 传输进程使用严格 umask，确保 nginx 的工作进程仍能读取公开资源。
+# 拉取进程使用严格 umask，确保 nginx 的工作进程仍能读取公开资源。
 chmod 755 "$release/web" "$release/web/assets"
 chmod 644 "$release/web/"{index.html,mark.svg} "$release/web/assets/"*
 bash "$release/bin/stack.sh" "$stage" "$env_file" apply

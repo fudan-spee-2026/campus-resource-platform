@@ -34,6 +34,8 @@ jobs:
           docker info >/dev/null
           docker compose version
           shellcheck deploy/bin/*.sh deploy/mysql/init-server.sh
+          python3 -B -m unittest discover -s deploy/pull -v
+          systemd-analyze --man=no verify deploy/pull/campus-pull@.{service,timer}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
@@ -77,52 +79,63 @@ jobs:
           echo "CI 通过 · $GITHUB_SHA · 前端浏览器测试、nginx 页面、三服务与临时 MySQL 验收完成" >> "$GITHUB_STEP_SUMMARY"
           if [[ -z $ARTIFACT ]]; then echo "本次仅验证，未部署。" >> "$GITHUB_STEP_SUMMARY"; fi
 
-  test:
-    name: 测试环境
+  prod:
+    name: 生产发布规则
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_TEST_ENABLED == 'true'
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name != 'pull_request' && vars.DEPLOY_PROD_ENABLED == 'true'
+    uses: ./.github/workflows/deploy-prod.yml
+
+  publish:
+    name: 签发服务器拉取清单
+    needs: [build, prod]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.build.outputs.artifact != '' &&
+      github.event_name != 'pull_request' &&
+      ((github.ref == 'refs/heads/main' && vars.DEPLOY_TEST_ENABLED == 'true') ||
+       (startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PROD_ENABLED == 'true' && needs.prod.result == 'success'))
     runs-on: ubuntu-latest
-    environment: test
-    concurrency: campus-test
-    timeout-minutes: 20
+    environment: ${{ github.ref_type == 'tag' && 'production' || 'test' }}
+    concurrency: campus-sign-${{ github.ref_type }}
+    timeout-minutes: 5
+    env:
+      STAGE: ${{ github.ref_type == 'tag' && 'prod' || 'test' }}
     steps:
-      - name: 拒绝落后的 main 构建覆盖较新版本
+      - name: 签发前重新核对引用与主干
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          [[ $latest == "$GITHUB_SHA" ]] || { echo "main 已更新，请使用最新流水线"; exit 1; }
-      - name: 取回本次 CI 制品
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          artifact-ids: ${{ needs.build.outputs.artifact }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/bundle
-      - name: 验证摘要并部署
-        working-directory: ${{ runner.temp }}/bundle
+          repo="repos/$GITHUB_REPOSITORY"
+          [[ $(gh api "$repo/commits/$GITHUB_REF_NAME" --jq .sha) == "$GITHUB_SHA" ]]
+          if [[ $STAGE == prod ]]; then
+            [[ $(gh api "$repo/compare/$GITHUB_SHA...main" --jq .status) =~ ^(ahead|identical)$ ]]
+            gh api "$repo/environments/production" |
+              jq -e 'any(.protection_rules[]; .type=="required_reviewers" and (.reviewers | length > 0))' >/dev/null
+          fi
+      - name: 用环境密钥签名，无需连接服务器
         env:
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
           DIGEST: ${{ needs.build.outputs.digest }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
-            [[ -n ${!name:-} ]] || { echo "::error::test 环境未提供 $name"; exit 1; }
-          done
-          [[ $DIGEST =~ ^[0-9a-f]{64}$ ]]
-          echo "$DIGEST  campus.tgz" | sha256sum -c -
-          tar -xzf campus.tgz deploy/bin/deliver.sh
-          bash deploy/bin/deliver.sh test
-
-  prod:
-    name: 生产环境
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name != 'pull_request' && vars.DEPLOY_PROD_ENABLED == 'true'
-    uses: ./.github/workflows/deploy-prod.yml
-    with:
-      artifact: ${{ needs.build.outputs.artifact }}
-      digest: ${{ needs.build.outputs.digest }}
+          [[ $DIGEST =~ ^[a-f0-9]{64}$ && $ARTIFACT =~ ^[0-9]+$ ]]
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "${SIGNING_KEY:?环境未配置签名密钥}" >"$key"
+          unset SIGNING_KEY
+          mkdir ready
+          jq -n '{repo:env.GITHUB_REPOSITORY, stage:env.STAGE, ref:env.GITHUB_REF,
+                  sha:env.GITHUB_SHA, run:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT,
+                  artifact:env.ARTIFACT, digest:env.DIGEST}' >ready/release.json
+          ssh-keygen -Y sign -f "$key" -n "campus-$STAGE" ready/release.json
+      - name: 保存签名清单，等待服务器拉取
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: campus-ready-${{ env.STAGE }}
+          path: ready/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.ref_type == 'tag' && 30 || 2 }}
+      - run: echo "已签发 $STAGE · $GITHUB_SHA，安装结果以服务器日志和网关版本为准。" >> "$GITHUB_STEP_SUMMARY"
