@@ -1,0 +1,173 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
+import { Landmark, Plus, RotateCw } from '@lucide/vue'
+import { api, can, notify, useTask } from '../api'
+import {
+  nextSlot,
+  validateSlot,
+  within,
+  range,
+  stamp,
+  appLabels,
+  type Application,
+  type Entry,
+  type Room,
+} from '../model'
+import Modal from '../components/Modal.vue'
+import TimeRange from '../components/TimeRange.vue'
+import HistoryList from '../components/HistoryList.vue'
+const reviewer = can('classroom:approve:l1') || can('classroom:approve:l2')
+const review = ref(reviewer && !can('classroom:apply'))
+const records = ref<Application[]>([])
+const rooms = ref<Room[]>([])
+const selected = ref<Application>()
+const logs = ref<Entry[]>([])
+const roomId = ref(0)
+const slot = ref(nextSlot())
+const purpose = ref('')
+const comment = ref('')
+const action = ref('')
+const titles: Record<string, string> = {
+  new: '申请整间教室',
+  history: '审批记录',
+  approve: '通过申请',
+  reject: '驳回申请',
+  cancel: '撤销申请',
+}
+const { run, busy, error } = useTask()
+let key = ''
+watch([roomId, slot, purpose], () => (key = ''), { deep: true })
+async function fetchList() {
+  records.value = await api.applications(review.value)
+}
+function load(next: boolean) {
+  run(async () => {
+    review.value = next
+    records.value = []
+    await fetchList()
+  })
+}
+onMounted(() => load(review.value))
+function open(type: string, a?: Application) {
+  run(async () => {
+    if (type === 'new') {
+      rooms.value = await api.rooms()
+      roomId.value = rooms.value[0]?.id || 0
+      purpose.value = ''
+      slot.value = nextSlot()
+    }
+    if (type === 'history') logs.value = await api.history(a!.id)
+    selected.value = a
+    action.value = type
+    comment.value = ''
+  })
+}
+function submit() {
+  run(async () => {
+    if (action.value === 'new') {
+      const message = validateSlot(slot.value)
+      if (message) throw new Error(message)
+      const room = rooms.value.find((r) => r.id === roomId.value)
+      if (!room || !within(room, slot.value)) throw new Error('请选择开放时段内的教室')
+      if (!purpose.value) throw new Error('请填写用途')
+      key ||= crypto.randomUUID()
+      await api.apply(roomId.value, slot.value, purpose.value, key)
+      review.value = false
+    } else {
+      if (action.value === 'reject' && !comment.value) throw new Error('请填写驳回意见')
+      await api.decide(selected.value!, action.value, comment.value)
+    }
+    notify('操作已提交')
+    action.value = ''
+    await fetchList()
+  })
+}
+function closeDialog() {
+  action.value = ''
+  error.value = ''
+}
+</script>
+<template>
+  <div class="heading row spread">
+    <h1>教室申请</h1>
+    <button v-if="can('classroom:apply')" class="primary" @click="open('new')" :disabled="busy">
+      <Plus />新建申请
+    </button>
+  </div>
+  <section class="card panel stack">
+    <div class="row spread">
+      <div class="tabs">
+        <button :class="{ active: !review }" :disabled="busy" @click="load(false)">我的申请</button>
+        <button v-if="reviewer" :class="{ active: review }" :disabled="busy" @click="load(true)">
+          待我审批
+        </button>
+      </div>
+      <button class="icon" aria-label="刷新申请" @click="load(review)"><RotateCw /></button>
+    </div>
+    <p v-if="error && !action" role="alert">{{ error }}</p>
+    <div v-if="!records.length && !error && !busy" class="blank">
+      <Landmark />
+      <h3>{{ review ? '暂无待审批申请' : '暂无教室申请' }}</h3>
+      <p>整间教室需经两级审批，座位占用确认后方可使用。</p>
+    </div>
+    <article v-for="a in records" :key="a.id" class="record">
+      <span class="tile"><Landmark /></span>
+      <div class="grow">
+        <h3>
+          {{ a.roomName }} <small>{{ appLabels[a.status] }}</small>
+        </h3>
+        <p>{{ a.date }}　{{ range(a) }} · 申请人 {{ a.applicantId }}</p>
+        <p v-if="a.expiresAt && a.status.startsWith('PENDING')">审批截止 {{ stamp(a.expiresAt) }}</p>
+        <div class="detail">{{ a.purpose }}</div>
+      </div>
+      <div class="actions">
+        <button class="text" @click="open('history', a)">审批记录</button>
+        <template v-if="review"
+          ><button class="text danger" @click="open('reject', a)">驳回</button
+          ><button class="outline" @click="open('approve', a)">通过</button></template
+        >
+        <button
+          v-else-if="a.status.startsWith('PENDING')"
+          class="text danger"
+          @click="open('cancel', a)"
+        >
+          撤销
+        </button>
+      </div>
+    </article>
+  </section>
+  <Modal v-if="action" :title="titles[action]" :error="error" :busy="busy" @close="closeDialog">
+    <div class="inset" v-if="selected">
+      {{ selected.roomName }} · {{ selected.date }} {{ range(selected) }}
+      <p>{{ selected.purpose }}</p>
+    </div>
+    <HistoryList v-if="action === 'history'" :items="logs" />
+    <form v-else class="stack" @submit.prevent="submit">
+      <template v-if="action === 'new'">
+        <label
+          >教室<select required v-model="roomId">
+            <option v-for="r in rooms" :key="r.id" :value="r.id">
+              {{ r.name }} · {{ r.department || '全校开放' }}
+            </option>
+          </select></label
+        >
+        <TimeRange v-model="slot" />
+        <label
+          >申请用途<textarea
+            required
+            v-model.trim="purpose"
+            maxlength="500"
+            placeholder="请描述活动内容和使用需求"
+          />
+        </label>
+        <p>整间教室需经两级审批，座位占用确认后方可使用。</p>
+      </template>
+      <label v-else-if="action !== 'cancel'"
+        >审批意见<textarea :required="action === 'reject'" v-model.trim="comment" maxlength="500" />
+      </label>
+      <button class="primary" :disabled="busy">
+        {{ action === 'new' ? '提交申请' : '确认' + titles[action] }}
+      </button>
+    </form>
+  </Modal>
+</template>
