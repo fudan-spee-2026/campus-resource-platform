@@ -14,6 +14,19 @@ class BookingLifecycleTest extends M1ApiTestBase {
     private final LocalDate day = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(2);
 
     @Test
+    void adminInventoryRetainsDisabledSeatsAndRejectsStudents() {
+        long room = createRoom("inventory", "08:00", "22:00");
+        long seat = addSeat(room, "1", true);
+        String path = "/rooms/" + room + "/seats";
+        assertEquals(403, get("/admin" + path, "101").getStatusCode().value());
+        patch("/admin/seats/" + seat, "admin", "{\"status\":0}");
+        assertEquals(0, get(path, "101").getBody().path("data").size());
+        assertEquals(0, get("/admin" + path, "admin").getBody().at("/data/0/status").asInt(-1));
+        patch("/admin/seats/" + seat, "admin", "{\"status\":1}");
+        assertEquals(seat, get(path, "101").getBody().at("/data/0/id").asLong());
+    }
+
+    @Test
     void remindersTimeoutReleaseAndStatsAreIdempotent() {
         long room = createRoom("A", "08:00", "22:00");
         long seat = addSeat(room, "1", true);

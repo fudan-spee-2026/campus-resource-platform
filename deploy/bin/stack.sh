@@ -34,7 +34,8 @@ status() {
 }
 ready() {
     [[ $(curl -fsS --max-time 4 http://127.0.0.1/revision.txt) == "$RELEASE_SHA" ]] &&
-    [[ $(status /api/m1/admin/rooms) == 403 ]] &&
+    [[ $(status /api/m1/admin/rooms) == 401 ]] &&
+    [[ $(status /api/m1/integration/rooms/block) == 403 ]] &&
     [[ $(status /api/m2/v3/api-docs) == 401 ]] &&
     [[ $(status /api/m3/v3/api-docs) == 401 ]] &&
     [[ $(status /api/auth/login) == 401 ]] &&

@@ -87,7 +87,8 @@ async function pages<T>(path: string) {
 
 export const http = {
   rooms: (admin = false) => request<Room[]>(admin ? '/m1/admin/rooms' : '/m1/rooms'),
-  seats: (id: number, _admin = false) => request<Seat[]>('/m1/rooms/' + id + '/seats'),
+  seats: (id: number, admin = false) =>
+    request<Seat[]>((admin ? '/m1/admin/rooms/' : '/m1/rooms/') + id + '/seats'),
   book: (seatId: number, slot: Slot) =>
     request<Booking>('/m1/reservations', 'POST', { seatId, ...slot }),
   bookings: () => request<Booking[]>('/m1/reservations'),

@@ -52,6 +52,11 @@ public class AdminController {
         return ApiResponse.ok(RoomResponse.from(room));
     }
 
+    @GetMapping("/rooms/{roomId}/seats")
+    public ApiResponse<List<SeatResponse>> listSeats(@PathVariable Long roomId) {
+        return ApiResponse.ok(seatService.listForManagement(roomId));
+    }
+
     /** 批量登记座位（RD-02，重复编号幂等跳过）。 */
     @PostMapping("/rooms/{roomId}/seats")
     public ApiResponse<List<SeatResponse>> createSeats(
