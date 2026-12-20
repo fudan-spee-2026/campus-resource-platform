@@ -42,7 +42,7 @@ class IdentityMigrationTest {
 
     @Test
     void emptyDatabaseReplaysAllMigrationsAndSeedsOnlyIntendedGrants() {
-        assertThat(flyway("classpath:db/migration").migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(flyway("classpath:db/migration").migrate().migrationsExecuted).isEqualTo(7);
         assertThat(jdbc.queryForList("SHOW TABLES", String.class)).contains(
                 "audit_log", "sys_user", "sys_role", "sys_permission", "sys_user_role",
                 "sys_role_permission", "flyway_schema_history");
@@ -54,10 +54,26 @@ class IdentityMigrationTest {
         assertThat(grants("DEPT_APPROVER")).containsExactly("classroom:approve:l1");
         assertThat(grants("CAMPUS_APPROVER")).containsExactly("classroom:approve:l2");
         assertThat(grants("ADMIN")).containsExactly("classroom:integration:retry",
-                "classroom:read:all", "config:manage","maintenance:dispatch","maintenance:read:all",
+                "classroom:read:all", "config:manage","maintenance:accept","maintenance:dispatch","maintenance:read:all",
                 "permission:read", "reservation:read:all","role:manage","room:manage","seat:manage", "user:manage");
         assertThat(flyway("classpath:db/migration").migrate().migrationsExecuted).isZero();
-        assertThat(count("sys_role_permission")).isEqualTo(20);
+        assertThat(count("sys_role_permission")).isEqualTo(21);
+    }
+
+    @Test
+    void existingAdministratorGainsAcceptanceOnlyOnce() throws java.sql.SQLException {
+        flyway("classpath:db/migration").migrate();
+        jdbc.update("""
+                DELETE rp FROM sys_role_permission rp JOIN sys_role r ON rp.role_id=r.id
+                JOIN sys_permission p ON p.id=rp.permission_id
+                WHERE r.code='ADMIN' AND p.code='maintenance:accept'
+                """);
+        assertThat(grants("ADMIN")).doesNotContain("maintenance:accept");
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            var script = new org.springframework.core.io.ClassPathResource("db/migration/V6__admin_maintenance_acceptance.sql");
+            for (int i=0; i<2; i++) org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection, script);
+        }
+        assertThat(grants("ADMIN")).containsOnlyOnce("maintenance:accept");
     }
 
     @Test
@@ -67,7 +83,7 @@ class IdentityMigrationTest {
         jdbc.update("INSERT INTO audit_log(operator_id, action, detail) VALUES (?, ?, ?)",
                 "legacy-operator", "LEGACY_EVENT", "{\"source\":\"v1\"}");
 
-        assertThat(flyway("classpath:db/migration").migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(flyway("classpath:db/migration").migrate().migrationsExecuted).isEqualTo(6);
         assertThat(jdbc.queryForMap("SELECT operator_id, action FROM audit_log"))
                 .containsEntry("operator_id", "legacy-operator")
                 .containsEntry("action", "LEGACY_EVENT");
@@ -105,7 +121,7 @@ class IdentityMigrationTest {
             assertThat(count("sys_user")).isEqualTo(1);
             assertThat(count("sys_role")).isEqualTo(6);
             assertThat(count("sys_permission")).isEqualTo(20);
-            assertThat(count("sys_role_permission")).isEqualTo(19);
+            assertThat(count("sys_role_permission")).isEqualTo(20);
         }
     }
 

@@ -63,7 +63,8 @@ class WorkOrderDispatchMySqlTest {
         queue.assignments();
         queue.assignments();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_order_history WHERE action='ESCALATED'",Integer.class)).isOne();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM campus_mail WHERE event_id LIKE 'late-%'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT recipient_id FROM campus_mail WHERE event_id LIKE 'late-%' AND subject='维修超时升级'",String.class))
+                .containsExactlyInAnyOrder("3001", "4001");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM campus_mail WHERE event_id LIKE 'assign-%'",Integer.class)).isOne();
     }
 

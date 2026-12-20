@@ -85,6 +85,11 @@ class IdentityDatabaseTest {
         assertThat(jdbc.queryForObject("SELECT status FROM room_application",String.class)).isEqualTo("EXPIRED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox WHERE event_type='RELEASE'",Integer.class)).isOne();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application_history",Integer.class)).isOne();
+        assertThat(jdbc.queryForMap("""
+                SELECT payload->>'$.action' action_name, payload->>'$.roomId' room_id,
+                       payload->>'$.hourSlots' slots FROM integration_outbox WHERE event_type='RELEASE'
+                """)).containsEntry("action_name","RELEASE").containsEntry("room_id","1").containsEntry("slots","[10]");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox WHERE event_type='BLOCK'",Integer.class)).isZero();
     }
 
     @Autowired UserAccountMapper users;

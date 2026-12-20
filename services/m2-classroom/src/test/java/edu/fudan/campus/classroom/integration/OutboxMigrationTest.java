@@ -28,10 +28,10 @@ class OutboxMigrationTest {
     void emptyDatabaseReplaysFullSchema() {
         Flyway flyway = configured(null);
         flyway.clean();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(7);
         JdbcTemplate jdbc = jdbc();
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank", String.class))
-                .containsExactly("1", "2", "3", "4", "5");
+                .containsExactly("1", "2", "3", "4", "5", "6");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox", Long.class)).isZero();
         assertThat(jdbc.queryForList("SELECT DISTINCT index_name FROM information_schema.statistics "
                 + "WHERE table_schema=DATABASE() AND table_name='integration_outbox'", String.class))
@@ -47,7 +47,7 @@ class OutboxMigrationTest {
         JdbcTemplate jdbc = jdbc();
         jdbc.update("INSERT INTO audit_log(operator_id,action,resource_type) VALUES('fixture','keep-existing','migration-test')");
         Flyway latest = configured(null);
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(6);
         jdbc.update("""
                 INSERT INTO integration_outbox(application_id,event_type,command_id,aggregate_version,payload,
                     payload_hash,status,next_retry_at,created_at,updated_at)
