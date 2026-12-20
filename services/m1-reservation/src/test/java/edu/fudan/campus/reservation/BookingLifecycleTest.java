@@ -14,6 +14,50 @@ class BookingLifecycleTest extends M1ApiTestBase {
     private final LocalDate day = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(2);
 
     @Test
+    void adminInventoryRetainsDisabledSeatsAndRejectsStudents() {
+        long room = createRoom("inventory", "08:00", "22:00");
+        long seat = addSeat(room, "1", true);
+        String path = "/rooms/" + room + "/seats";
+        assertEquals(403, get("/admin" + path, "101").getStatusCode().value());
+        patch("/admin/seats/" + seat, "admin", "{\"status\":0}");
+        assertEquals(0, get(path, "101").getBody().path("data").size());
+        assertEquals(0, get("/admin" + path, "admin").getBody().at("/data/0/status").asInt(-1));
+        patch("/admin/seats/" + seat, "admin", "{\"status\":1}");
+        assertEquals(seat, get(path, "101").getBody().at("/data/0/id").asLong());
+    }
+
+    @Test
+    void fractionalHoursNeverReserveOrOccupy() {
+        long room = createRoom("Strict", "08:00", "22:00");
+        long seat = addSeat(room, "01", false);
+        for (String hours : new String[]{"13.5,14", "13,14.5", "13.5,14.5"}) {
+            String[] values = hours.split(",");
+            assertEquals(400, post("/reservations", "101", """
+                    {"seatId":%d,"date":"%s","startHour":%s,"endHour":%s}
+                    """.formatted(seat, day, values[0], values[1])).getStatusCode().value());
+        }
+        assertEquals(0, count("booking"));
+        assertEquals(0, count("seat_occupation"));
+        assertEquals(4, get("/reservations/policy", "101").getBody().at("/data/maxHours").asInt());
+        assertEquals(400, book("101", seat, day.toString(), 9, 14).getStatusCode().value());
+        assertEquals(201, book("101", seat, day.toString(), 9, 13).getStatusCode().value());
+    }
+
+    @Test
+    void operatorCanFindDepartmentRoomsWithoutGrantingStudentsAccess() {
+        long room = createRoom("Other", "08:00", "22:00");
+        patch("/admin/rooms/" + room, "admin", """
+                {"department":"OTHER"}
+                """);
+        assertEquals(0, get("/rooms", "101").getBody().at("/data").size());
+        assertEquals(403, get("/stats/rooms", "101").getStatusCode().value());
+        assertEquals(403, get("/rooms/" + room + "/checkin-code", "101").getStatusCode().value());
+        assertEquals(room, get("/stats/rooms", "admin").getBody().at("/data/0/id").asLong());
+        assertEquals(room, get("/admin/rooms", "admin").getBody().at("/data/0/id").asLong());
+        assertEquals(200, get("/rooms/" + room + "/checkin-code", "admin").getStatusCode().value());
+    }
+
+    @Test
     void remindersTimeoutReleaseAndStatsAreIdempotent() {
         long room = createRoom("A", "08:00", "22:00");
         long seat = addSeat(room, "1", true);
@@ -27,7 +71,12 @@ class BookingLifecycleTest extends M1ApiTestBase {
         assertEquals(2,count("seat_occupation"));
         jobs.scanAt(start.plusMinutes(15));
         jobs.scanAt(start.plusMinutes(16));
-        assertEquals(3,count("notification_outbox"));
+        assertEquals(java.util.List.of("REMIND_BEFORE_START", "REMIND_AFTER_START", "NOSHOW_CANCELLED"),
+                jdbc.queryForList("SELECT notify_type FROM notification_outbox WHERE recipient_user_id='101' ORDER BY id",String.class));
+        assertEquals(3, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM notification_outbox WHERE payload->>'$.roomName'='A'
+                AND payload->>'$.seatNo'='1' AND payload->>'$.date'=? AND payload->>'$.startHour'='9'
+                """, Integer.class, day.toString()));
         assertEquals(0,count("seat_occupation"));
         assertEquals(1,count("violation"));
         assertEquals("NOSHOW",jdbc.queryForObject("SELECT cancel_reason FROM booking", String.class));

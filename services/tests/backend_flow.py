@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 password = os.environ["CAMPUS_ADMIN_PASSWORD"]
-day = (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))) +
+day = os.environ.get("TEST_DAY") or (datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))) +
        datetime.timedelta(days=2)).date().isoformat()
 
 
@@ -57,12 +57,18 @@ def run():
 
     student, _ = create("ci-a", "APPLICANT", "STUDENT")
     create("ci-b", "STUDENT")
+    create("ci-web", "STUDENT")
     first, _ = create("ci-first", "DEPT_APPROVER")
     second, _ = create("ci-second", "CAMPUS_APPROVER")
     worker, worker_id = create("ci-worker", "MAINTAINER")
     call("m2/users", student, expected=403)
     call("m2/internal/spaces", admin, expected=403)
     rooms = {r["name"]: r["id"] for r in call("m1/rooms", student)}
+    assert "文科图书馆302" not in rooms
+    call("m1/admin/rooms", expected=401)
+    for path in ["m1/admin/rooms", "m1/admin/configs", "m1/stats/rooms", "m1/admin/rooms/1/seats"]:
+        call(path, student, expected=403)
+    call("m1/integration/rooms/block", admin, {}, expected=403)
     room = rooms["HGX206"]
     seats = f"m1/rooms/{room}/seats"
     assert len(call(seats, student)) == 2
@@ -78,7 +84,8 @@ def run():
     call(path + "/acceptance", student, {"expectedVersion": 3, "decision": "REJECT", "reason": "仍不亮"})
     assert not call(seats, student)
     call(path + "/completion", worker, {"expectedVersion": 4, "completionSummary": "已复修"})
-    call(path + "/acceptance", student, {"expectedVersion": 5, "decision": "ACCEPT"})
+    call(path + "/acceptance", worker, {"expectedVersion": 5, "decision": "ACCEPT"}, expected=403)
+    call(path + "/acceptance", admin, {"expectedVersion": 5, "decision": "ACCEPT"})
     assert len(call(seats, student)) == 2
     call(path + "/evaluation", student, {"expectedVersion": 6, "rating": 5})
     call(path + "/evaluation", student, {"expectedVersion": 7, "rating": 1}, expected=409)
@@ -86,6 +93,12 @@ def run():
     print("登录、角色、维修下架、驳回返工、恢复与一次评价通过")
 
     slot = {"roomId": room, "date": day, "startHour": 10, "endHour": 12, "purpose": "研讨课"}
+    call("m2/applications", student, dict(slot, startHour=10.5), key="fractional", expected=400)
+    rejected = call("m2/applications", student, dict(slot, startHour=9, endHour=10), key="flow-reject")
+    review = "m2/applications/" + rejected["id"]
+    assert call(review + "/reject", first, {"expectedVersion": 0, "comment": "调整时间"})["status"] == "REJECTED"
+    call(review + "/approve", first, {"expectedVersion": 1}, expected=409)
+    assert len(call(seats + f"?date={day}&startHour=9&endHour=10", student)) == 2
     app = call("m2/applications", student, slot, key="flow-apply")
     assert call("m2/applications", student, slot, key="flow-apply")["id"] == app["id"]
     call("m2/applications", student, dict(slot, purpose="其他"), key="flow-apply", expected=409)

@@ -12,6 +12,8 @@ M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清�
 
 前端实现位置、可执行验收步骤和未联调边界见[前端验收表](../../frontend/README.md#验收表)。[整栈验收](../../frontend/tests/nginx.mjs)验证生产登录页加载、子路由与同源教室查询（RD-04、R1-01）。演示数据、候选接口和页面可达性不计作真实登录或后端业务交付。
 
+#32–#42 的联调验收分两类。[真实浏览器](../../frontend/tests/live.mjs) 经网关覆盖管理、统计、预约与审批和报修结果。[邮件验收](../../services/tests/mail_flow.py) 覆盖三模块通知及动态码签到。审批到期、未签到违约和维修超时的时间边界由下表数据库测试验证。
+
 本表记录后端实现。执行 `./mvnw -B -ntp verify` 验证模块。表中的[跨服务验收](../../services/tests/backend_flow.py)由 CI 在隔离空库调用三个实际服务。服务器接入条件和剩余验证项见[后端说明](../backend.md)。
 
 ## 追踪矩阵
@@ -37,8 +39,8 @@ M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清�
 | R3-01 | 故障上报、查询与历史跟踪 | 任务书/分工方案 | M3 WorkOrderApi、WorkOrderService | WorkOrderMySqlTest、跨服务验收 | 已实现 |
 | R3-02 | 派单与维修状态更新 | 任务书 | M3 WorkOrderDispatchService、ResolutionService | WorkOrderDispatchMySqlTest、跨服务验收 | 已实现 |
 | R3-03 | 维修超时自动升级 | 任务书 | M3 ResolutionService.escalate，升级给派单人及维修员 | WorkOrderDispatchMySqlTest | 已实现 |
-| R3-04 | 完工验收（通过/驳回）与评价 | 任务书 | M3 ResolutionService，返工、验收和单次评价 | 跨服务验收 | 已实现 |
-| RD-06 | 统一邮件通知服务 | 分工方案 | M3 MailQueue，入队去重与 SMTP 失败退避 | WorkOrderDispatchMySqlTest，SMTP 边界使用测试替身 | 已实现 |
+| R3-04 | 完工验收（通过/驳回）与评价 | 任务书 | M3 ResolutionService，返工、报修人或管理员验收和报修人单次评价 | 跨服务验收 | 已实现 |
+| RD-06 | 统一邮件通知服务 | 分工方案 | M3 MailQueue，入队去重与 SMTP 失败退避 | WorkOrderDispatchMySqlTest、Mailpit 邮件验收 | 已实现 |
 | RD-07 | 操作审计公共组件 | 分工方案 | common CampusConfig 写请求审计，各服务独立 audit_log | BookingLifecycleTest、AuditAspectTest | 已实现 |
 | RX-01 | M2 审批通过 → M1 锁定教室时段；驳回/超时回滚 | 任务书 | M2 OutboxExecutor、M1 IntegrationService.block | 跨服务验收、IntegrationApiTest、IdentityDatabaseTest | 已实现 |
 | RX-02 | M3 维修中 → M1 座位下架；验收通过恢复 | 任务书 | M3 ResolutionService.sync、M1 IntegrationService.offShelf | 跨服务验收、BookingLifecycleTest、WorkOrderDispatchMySqlTest | 已实现 |

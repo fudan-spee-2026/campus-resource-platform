@@ -1,6 +1,6 @@
 # 后端接入与验收
 
-本次对应 #13 至 #27。按 [ADR-013](decisions/ADR-013-shared-directory.md) 调整教室归属。M2 身份、申请、审批、发件箱、历史分别沿用并适配 chenkejun 在 #2、#3、#4、#5、#6 中的实现。以本次入库的 [HTTP 契约](api/README.md) 为准。
+首轮实现对应 #13 至 #27，联调修复对应 #32 至 #42。按 [ADR-013](decisions/ADR-013-shared-directory.md) 调整教室归属。M2 身份、申请、审批、发件箱、历史分别沿用并适配 chenkejun 在 #2、#3、#4、#5、#6 中的实现。以本次入库的 [HTTP 契约](api/README.md) 为准。
 
 ## 初始化与登录
 
@@ -15,11 +15,13 @@
 1. 首次通过 M1 请求 `GET /rooms` 会把旧库所有教室按原 ID 导入公共目录，包括停用记录。仅空库使用公共模板和演示座位。迁移前备份三库，避免旧版应用同时写入。M2 目录版本单调递增。M1 的 room 只保存投影，新建和修改转交 D。目录暂时不可用时新占用失败，历史与个人取消仍可用。
 2. M1 路径使用网关前缀 `/api/m1`。教室查询支持 building、department，座位查询支持 hasPower 和成组传入的 date、startHour、endHour。区间左闭右开，以北京时间为准。个人预约默认最多 4 小时。系统按教室串行裁决个人、整室和维修请求。个人来源在 seat_occupation，整室来源在 room_allocation_command 和 room_allocation_fact，维修来源在 repair_off_shelf。大屏取码需要 room:manage。签到、违约和清退在本库按行加锁。利用率为所选日期内当前启用座位的个人占用小时数除以当前开放容量，未保留过去的开放时间快照。
 3. M2 `POST /applications` 使用 Idempotency-Key。默认整室上限 8 小时，审批截至提交后 24 小时或预约开始时间中较早者。一级按院系，二级按校级授权，同一人不可兼任本单两级或自审。二审后先进入 CONFIRMING，M1 确认后进入 APPROVED，冲突进入 CONFLICT。待审批被驳回或撤销时尚无占用。确认中到期会排入 RELEASE，M1 先收到 RELEASE 也会拦截迟到的 BLOCK。
-4. M3 `/work-orders` 支持报修、查本人、查承接单与管理查询。派单后默认 24 小时超时，可通过 `CAMPUS_MAINTENANCE_SLA` 设置，改派不重置期限。超时只升级一次，通知最近派单人和当前维修员。开工须先确认下架，已有占用时返回冲突。网络异常保留待处理动作自动重试，待确认期间不可改派。驳回继续维修，验收通过仅恢复当前工单，全部工单解除后座位才可约。维修人不能自行验收，仅报修人可评价一次。
+4. M3 `/work-orders` 支持报修、查本人、查承接单与管理查询。派单后默认 24 小时超时，可通过 `CAMPUS_MAINTENANCE_SLA` 设置，改派不重置期限。超时只升级一次，通知最近派单人和当前维修员。开工须先确认下架，已有占用时返回冲突。网络异常保留待处理动作自动重试，待确认期间不可改派。驳回继续维修，验收通过仅恢复当前工单，全部工单解除后座位才可约。报修人及拥有全局查看与验收权限的管理员可以验收。维修人不能自行验收，仅报修人可评价一次。M2 V6 为已有派单和全局查看权限的内置 ADMIN 补充验收授权，需重新登录获取新权限。
 5. 三库各自记录写请求审计，省略请求体、令牌和口令。M1 预约提醒和清退、M2 审批结果、M3 派单和工单进度使用持久任务。M3 使用 `MAIL_HOST`、`MAIL_PORT`、`MAIL_USERNAME`、`MAIL_PASSWORD` 和 `MAIL_FROM` 发送。SMTP 接收后进程意外退出可能导致重复投递。缺少收件地址或发送失败时保留记录并退避重试。
 
 ## 验收与交接
 
 - Java 17 和 Docker 下运行 `./mvnw -B -ntp clean verify`。包括 MySQL 8.4 空库与升级、旧房间 ID、幂等种子、审批超时补偿、并发抢占、违约边界、派单超时、下架重试和邮件重试。
 - CI 通过 [backend_flow.py](../services/tests/backend_flow.py) 对三个实际服务执行登录、授权、两级审批、时段查询、维修返工和评价，再执行原预约冲突、归属、释放和重建后持久化断言。测试账号和口令仅存在于一次性测试环境。
-- 部署会话需单独处理首次管理员和网关接入。当前仓库 nginx 仍拦截 `/api/m1/admin/**` 和 `POST /api/m1/rooms`。后端已执行权限校验，服务器侧应继续禁止公网直达内部接口。生产 SMTP、线上旧库迁移和浏览器全业务验收尚未执行。
+- nginx 将管理请求交给 M1 验权。匿名管理访问返回 401，权限不足返回 403，外网禁止调用 M1 的 integration 接口。教室新增、修改和大屏取码需要 `room:manage`，座位维护及含停用座位的 `GET /api/m1/admin/rooms/{id}/seats` 需要 `seat:manage`，系统参数需要 `config:manage`。
+- 已登录用户以 `GET /api/m1/reservations/policy` 获取 maxHours。M1 预约及 M2 申请拒绝小数小时。大屏查询管理教室列表后仅显示启用教室。运营统计使用 `GET /api/m1/stats/rooms`，需要 `reservation:read:all`，可回查停用教室的历史记录。学生可预约目录仍受院系限制。
+- [邮件验收](../services/tests/mail_flow.py) 在 CI 隔离数据中调整提前提醒和签到窗口，检查 Mailpit 的收件人、正文、重复投递及真实动态码签到。默认时间边界由 BookingLifecycleTest 验证。测试不发送到校外邮箱。[浏览器回归](../frontend/tests/live.mjs) 使用同一套网关与数据库。生产 SMTP 不在本次验证范围内。

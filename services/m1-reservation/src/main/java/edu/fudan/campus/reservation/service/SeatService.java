@@ -65,6 +65,14 @@ public class SeatService {
                 .stream().filter(seat -> !busy.contains(seat.getId())).map(SeatResponse::from).toList();
     }
 
+    /** 管理列表保留已停用、维修和被占用的座位。 */
+    public List<SeatResponse> listForManagement(long roomId) {
+        roomService.requireRoom(roomId);
+        return seatMapper.selectList(new LambdaQueryWrapper<Seat>()
+                .eq(Seat::getRoomId, roomId)
+                .orderByAsc(Seat::getSeatNo)).stream().map(SeatResponse::from).toList();
+    }
+
     /** 批量登记座位（RD-02）；重复编号跳过。*/
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public List<Seat> batchCreate(Long roomId, List<SeatItem> items) {

@@ -19,6 +19,7 @@ test('生产构建走网关，预约冲突不回退演示，401 退出登录', a
     }
     expect(req.headers().authorization).toBe('Bearer ' + auth)
     expect(req.headers()['x-user-id']).toBeUndefined()
+    if (path === '/api/m1/reservations/policy') return ok({ maxHours: 3 })
     if (path === '/api/m1/rooms')
       return ok([
         {
@@ -30,8 +31,18 @@ test('生产构建走网关，预约冲突不回退演示，401 退出登录', a
           status: 1,
         },
       ])
-    if (path === '/api/m1/rooms/1/seats')
-      return ok([{ id: 9, roomId: 1, seatNo: '009', status: 1, hasPower: true }])
+    if (path === '/api/m1/rooms/1/seats') {
+      expect(Object.fromEntries(new URL(req.url()).searchParams)).toEqual({
+        date: '2026-12-21',
+        startHour: '10',
+        endHour: '12',
+      })
+      return ok(
+        calls.includes('/api/m1/reservations')
+          ? []
+          : [{ id: 9, roomId: 1, seatNo: '009', status: 1, hasPower: true }],
+      )
+    }
     if (path === '/api/m1/reservations' && req.method() === 'POST') {
       expect(req.postDataJSON()).toEqual({ seatId: 9, date: '2026-12-21', startHour: 10, endHour: 12 })
       return route.fulfill({ status: 409, json: { code: 409, message: '该座位时段已被占用' } })
@@ -48,7 +59,7 @@ test('生产构建走网关，预约冲突不回退演示，401 退出登录', a
   await page.getByRole('button', { name: '预约座位' }).click()
   await page.getByRole('button', { name: '确认预约' }).click()
   await expect(page.getByRole('alert')).toHaveText('该座位时段已被占用')
-  await page.getByRole('button', { name: '关闭' }).click()
+  await expect(page.getByText('暂无可选座位')).toBeVisible()
   await page.getByText('我的预约').click()
   await expect(page.getByLabel('校园账号')).toBeVisible()
   expect(calls.filter((p) => p === '/api/m1/reservations')).toHaveLength(2)

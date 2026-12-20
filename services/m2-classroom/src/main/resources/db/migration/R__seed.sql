@@ -65,7 +65,7 @@ SELECT 'ADMIN', '系统管理员', 'ACTIVE', UTC_TIMESTAMP(6) + INTERVAL 8 HOUR,
 WHERE @m2_new_role;
 INSERT INTO sys_role_permission(role_id,permission_id)
 SELECT r.id,p.id FROM sys_role r CROSS JOIN sys_permission p
-WHERE @m2_new_role AND r.code='ADMIN' AND p.code IN ('room:manage', 'seat:manage', 'reservation:read:all', 'config:manage', 'maintenance:read:all', 'maintenance:dispatch');
+WHERE @m2_new_role AND r.code='ADMIN' AND p.code IN ('room:manage', 'seat:manage', 'reservation:read:all', 'config:manage', 'maintenance:read:all', 'maintenance:dispatch', 'maintenance:accept');
 
 INSERT INTO sys_role_permission (role_id, permission_id)
 SELECT r.id, p.id FROM sys_role r CROSS JOIN sys_permission p

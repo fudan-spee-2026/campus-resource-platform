@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { Plus, Building2 } from '@lucide/vue'
-import { api, useTask, notify, can, demo } from '../api'
+import { api, useTask, notify, can } from '../api'
 import type { Room, Seat } from '../model'
 import Modal from './Modal.vue'
 const rooms = ref<Room[]>([])
@@ -23,15 +23,11 @@ const blank = (): Room => ({
 })
 const draft = ref<Room>(blank())
 const seat = ref<Seat>()
-// M1 currently lists enabled seats only. Retain confirmed deactivations within this management session.
-const disabled = new Map<number, Seat>()
 async function refreshSeats(r: Room) {
-  const rows = await api.seats(r.id, true)
-  for (const s of rows) disabled.delete(s.id)
-  seats.value = [...rows, ...Array.from(disabled.values()).filter((s) => s.roomId === r.id)]
+  seats.value = await api.seats(r.id, true)
 }
 async function load() {
-  rooms.value = await api.rooms(can('room:manage'))
+  rooms.value = await api.rooms(true)
 }
 onMounted(() => run(load))
 function edit(r?: Room) {
@@ -60,9 +56,7 @@ function submit() {
     let message = '保存成功'
     if (active.value) {
       if (seat.value) {
-        const updated = await api.saveSeat(seat.value)
-        if (!updated.status) disabled.set(updated.id, updated)
-        else disabled.delete(updated.id)
+        await api.saveSeat(seat.value)
       } else {
         const numbers = [...new Set(list.value.split(/[\s,，]+/).filter(Boolean))]
         if (!numbers.length || numbers.some((n) => n.length > 16))
@@ -117,9 +111,7 @@ function closeDialog() {
         </div>
         <div class="actions">
           <button class="text" v-if="can('room:manage')" @click="edit(r)">编辑教室</button
-          ><button class="outline" v-if="can('seat:manage') && r.status" @click="inspect(r)">
-            管理座位
-          </button>
+          ><button class="outline" v-if="can('seat:manage')" @click="inspect(r)">管理座位</button>
         </div>
       </article>
     </template>
@@ -129,7 +121,6 @@ function closeDialog() {
         <h2>{{ active.name }}</h2>
         <button class="primary" @click="openSeat()">批量登记座位</button>
       </div>
-      <p v-if="!demo">接口只返回启用座位。本次管理中停用的座位可直接恢复，离开此管理页后将无法查询。</p>
       <input v-model.trim="search" placeholder="搜索座位编号" type="search" />
       <article v-for="s in seats.filter((s) => s.seatNo.includes(search))" :key="s.id" class="record">
         <div class="grow">
