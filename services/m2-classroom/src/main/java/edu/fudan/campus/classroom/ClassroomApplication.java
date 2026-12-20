@@ -10,7 +10,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * 登录契约 {@code POST /api/auth/login}。唯一 JWT 签发方（HS256）。
  * 需求映射：R2-01~R2-04、RD-03、RD-04、RD-05、RX-01（见 docs/requirements/README.md）。
  */
-@SpringBootApplication
+@SpringBootApplication(exclude = org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration.class)
+@org.springframework.context.annotation.Import(edu.fudan.campus.common.security.CampusConfig.class)
 public class ClassroomApplication {
 
     public static void main(String[] args) {

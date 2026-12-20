@@ -181,7 +181,7 @@ class WorkOrderMySqlTest {
     @Test
     void flywayReplaysFromEmptyOnStartupAndSecondMigrateDoesNotReapplyScripts() {
         var created = service.create(reporter, command("r1"));
-        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("4");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(service.detail(reporter, created.id()).history()).hasSize(1);
     }

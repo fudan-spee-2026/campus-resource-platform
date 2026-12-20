@@ -1,4 +1,8 @@
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 4
   application:
     name: m2-classroom
   datasource:
@@ -25,4 +29,4 @@ springdoc:
 campus:
   jwt:
     # M2 为唯一签发方；密钥（HS256，≥32 字节）经 JWT_SHARED_SECRET 同步下发到 M1/M3
-    shared-secret: ${JWT_SHARED_SECRET:dev-only-secret-32-bytes-minimum!!}
+    shared-secret: ${JWT_SHARED_SECRET:}

@@ -40,11 +40,15 @@ public abstract class M1ApiTestBase {
 
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
+        registry.add("campus.jwt.shared-secret", () -> SECRET);
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    protected edu.fudan.campus.reservation.service.DirectoryClient directory;
+    private static final String SECRET = java.util.UUID.randomUUID().toString();
     @Autowired
     protected TestRestTemplate rest;
     @Autowired
@@ -57,6 +61,20 @@ public abstract class M1ApiTestBase {
 
     @BeforeEach
     void resetData() {
+        var catalog = new java.util.ArrayList<edu.fudan.campus.common.space.Space>();
+        org.mockito.Mockito.when(directory.load(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> List.copyOf(catalog));
+        org.mockito.Mockito.when(directory.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
+            edu.fudan.campus.common.space.Space s = inv.getArgument(0);
+            if (s.id() == null && catalog.stream().anyMatch(r -> r.name().equals(s.name())))
+                throw new edu.fudan.campus.common.exception.BusinessException(
+                        edu.fudan.campus.common.exception.CommonErrorCode.CONFLICT);
+            long id = s.id() == null ? catalog.size()+1 : s.id();
+            var saved = new edu.fudan.campus.common.space.Space(id, s.name(), s.building(), s.department(),
+                    s.openTime(), s.closeTime(), s.status(), s.version()+1);
+            catalog.removeIf(r -> r.id() == id);
+            catalog.add(saved);
+            return saved;
+        });
         jdbc.execute("SET FOREIGN_KEY_CHECKS = 0");
         TRUNCATE_TABLES.forEach(t -> jdbc.execute("TRUNCATE TABLE " + t));
         jdbc.execute("SET FOREIGN_KEY_CHECKS = 1");
@@ -79,7 +97,12 @@ public abstract class M1ApiTestBase {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         if (userId != null) {
-            h.set("X-User-Id", userId);
+            var permissions = userId.startsWith("admin") ? java.util.Set.of("room:manage", "seat:manage",
+                    "config:manage", "reservation:read:all") : java.util.Set.<String>of();
+            h.setBearerAuth(userId.startsWith("svc-")
+                    ? new edu.fudan.campus.common.security.Tokens(SECRET, userId.substring(4)).internal("m1")
+                    : new edu.fudan.campus.common.security.Tokens(SECRET, "m2").user(
+                            new edu.fudan.campus.common.security.Actor(userId, userId, "SPEE", permissions)));
         }
         return h;
     }

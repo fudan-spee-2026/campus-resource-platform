@@ -16,7 +16,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class IntegrationApiTest extends M1ApiTestBase {
 
-    private final String tomorrow = LocalDate.now().plusDays(1).toString();
+    private final String tomorrow = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString();
+
+    @Test
+    void releaseBeforeBlockCannotResurrectAnExpiredApplication() {
+        long room = roomWithSeat();
+        assertEquals(0,code(block(room,"m2:71:RELEASE:3","RELEASE",9)));
+        assertEquals("RELEASED",block(room,"m2:71:BLOCK:2","BLOCK",9).getBody().at("/data/occupancyStatus").asText());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM room_allocation_fact WHERE state='BLOCKED'",Integer.class));
+        assertEquals(0,code(block(room,"m2:72:BLOCK:2","BLOCK",9)));
+        assertEquals(40902,code(block(room,"m2:72:BLOCK:2","BLOCK",10)));
+    }
 
     private long roomWithSeat() {
         long room = createRoom("IX-" + System.nanoTime(), "00:00:00", "23:00:00");
@@ -175,7 +185,7 @@ class IntegrationApiTest extends M1ApiTestBase {
     void offShelf_withFutureBooking_rejectedByPolicy() {
         long room = roomWithSeat();
         long seat = jdbc.queryForObject("SELECT id FROM seat WHERE room_id=" + room + " LIMIT 1", Long.class);
-        book("stu-5", seat, LocalDate.now().plusDays(3).toString(), 9, 10);
+        book("stu-5", seat, LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(3).toString(), 9, 10);
 
         // A05 首版政策：有已确认占用 → 拒绝下架，预约原样保留（清退+通知路径
         // 仅在 A05 改为"维修自动挤占"时才会可达，见 IntegrationService TODO）

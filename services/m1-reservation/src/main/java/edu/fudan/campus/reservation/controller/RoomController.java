@@ -31,11 +31,13 @@ public class RoomController {
 
     /** 教室列表（R1-01 查询入口）。 */
     @GetMapping
-    public ApiResponse<List<RoomResponse>> list() {
-        return ApiResponse.ok(roomService.listEnabled());
+    public ApiResponse<List<RoomResponse>> list(
+            @org.springframework.web.bind.annotation.RequestParam(required=false) String building,
+            @org.springframework.web.bind.annotation.RequestParam(required=false) String department) {
+        return ApiResponse.ok(roomService.listEnabled(building,department));
     }
 
-    /** 登记教室（RD-01，管理员操作；权限校验随 M2 JWT 过滤链接入收紧）。 */
+    /** 登记教室（RD-01，管理员操作）。 */
     @PostMapping
     public ResponseEntity<ApiResponse<RoomResponse>> create(@Valid @RequestBody RoomCreateRequest request) {
         RoomResponse room = roomService.create(request);

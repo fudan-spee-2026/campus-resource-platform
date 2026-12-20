@@ -17,26 +17,17 @@ import java.util.Map;
 /**
  * 预约与座位利用统计（R1-07，运营管理员）。
  *
- * <p>TODO(C07)：接入 JWT 后限 reservation:read:all / 运营角色。
- * TODO(R1-07 完善)：座位利用率目前给"占用小时格数/启用座位数"的粗粒度比值，
- * 分母含开放小时的精确口径与按日/按房间分组报表随 V7 落地（数据量大时再议物化表）。
  */
 @RestController
 @RequestMapping("/stats")
 public class StatsController {
 
     private final BookingMapper bookingMapper;
-    private final ViolationMapper violationMapper;
-    private final SeatOccupationMapper occupationMapper;
-    private final SeatMapper seatMapper;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
 
-    public StatsController(BookingMapper bookingMapper, ViolationMapper violationMapper,
-                           SeatOccupationMapper occupationMapper,
-                           SeatMapper seatMapper) {
+    public StatsController(BookingMapper bookingMapper, org.springframework.jdbc.core.JdbcTemplate db) {
         this.bookingMapper = bookingMapper;
-        this.violationMapper = violationMapper;
-        this.occupationMapper = occupationMapper;
-        this.seatMapper = seatMapper;
+        this.db = db;
     }
 
     /** 预约量/取消/违约统计（按日期区间，可按教室过滤）。 */
@@ -44,30 +35,47 @@ public class StatsController {
     public ApiResponse<Map<String, Long>> bookingStats(
             @RequestParam LocalDate dateFrom, @RequestParam LocalDate dateTo,
             @RequestParam(required = false) Long roomId) {
+        validate(dateFrom, dateTo);
         return ApiResponse.ok(Map.of(
+                "completed", countBookings(Booking.STATUS_COMPLETED, dateFrom, dateTo, roomId),
                 "total", countBookings(null, dateFrom, dateTo, roomId),
                 "pending", countBookings(Booking.STATUS_PENDING_SIGNIN, dateFrom, dateTo, roomId),
                 "checkedIn", countBookings(Booking.STATUS_CHECKED_IN, dateFrom, dateTo, roomId),
                 "cancelled", countBookings(Booking.STATUS_CANCELLED, dateFrom, dateTo, roomId),
-                "violations", violationMapper.selectCount(new LambdaQueryWrapper<Violation>()
-                        .between(Violation::getOccurredDate, dateFrom, dateTo))));
+                "violations", db.queryForObject("""
+                    SELECT COUNT(*) FROM violation v JOIN booking b ON b.id=v.booking_id
+                    WHERE v.occurred_date BETWEEN ? AND ? AND (? IS NULL OR b.room_id=?)
+                    """, Long.class, dateFrom, dateTo, roomId, roomId)));
     }
 
-    /** 座位利用：区间内个人占用小时格数与启用座位数（粗口径，完善见类注释 TODO）。 */
+    /** 座位利用：区间内个人占用小时格数与启用座位数（以当前启用座位及开放时间为基准）。 */
     @GetMapping("/seats/utilization")
-    public ApiResponse<Map<String, Long>> seatUtilization(
+    public ApiResponse<Map<String, Number>> seatUtilization(
             @RequestParam LocalDate dateFrom, @RequestParam LocalDate dateTo,
             @RequestParam(required = false) Long roomId) {
-        long occupiedHours = occupationMapper.selectCount(new LambdaQueryWrapper<SeatOccupation>()
-                .between(SeatOccupation::getDate, dateFrom, dateTo)
-                .eq(roomId != null, SeatOccupation::getRoomId, roomId));
-        long activeSeats = seatMapper.selectCount(new LambdaQueryWrapper<Seat>()
-                .eq(Seat::getStatus,
-                        Seat.STATUS_ENABLED)
-                .eq(roomId != null, Seat::getRoomId, roomId));
+        validate(dateFrom, dateTo);
+        var totals = db.queryForMap("""
+                SELECT COUNT(*) AS active,
+                    COALESCE(SUM(IF(HOUR(r.close_time)=0,24,HOUR(r.close_time))-HOUR(r.open_time)),0) AS hours_per_day
+                FROM seat s JOIN room r ON r.id=s.room_id WHERE s.status=1 AND r.status=1 AND (? IS NULL OR r.id=?)
+                """,roomId,roomId);
+        long capacity = ((Number)totals.get("hours_per_day")).longValue()
+                * (java.time.temporal.ChronoUnit.DAYS.between(dateFrom,dateTo)+1);
+        long occupiedHours = db.queryForObject("""
+                SELECT COUNT(*) FROM seat_occupation o JOIN seat s ON s.id=o.seat_id JOIN room r ON r.id=s.room_id
+                WHERE s.status=1 AND r.status=1 AND o.date BETWEEN ? AND ? AND (? IS NULL OR r.id=?)
+                AND o.hour_slot>=HOUR(r.open_time) AND o.hour_slot<IF(HOUR(r.close_time)=0,24,HOUR(r.close_time))
+                """,Long.class,dateFrom,dateTo,roomId,roomId);
+        long activeSeats = ((Number)totals.get("active")).longValue();
         return ApiResponse.ok(Map.of(
+                "capacityHours", capacity, "utilization", capacity == 0 ? 0 : (double)occupiedHours / capacity,
                 "occupiedHours", occupiedHours,
                 "activeSeats", activeSeats));
+    }
+
+    private void validate(LocalDate start, LocalDate end) {
+        if (end.isBefore(start)) throw new edu.fudan.campus.common.exception.BusinessException(
+                edu.fudan.campus.common.exception.CommonErrorCode.BAD_REQUEST);
     }
 
     private long countBookings(Integer status, LocalDate from, LocalDate to, Long roomId) {

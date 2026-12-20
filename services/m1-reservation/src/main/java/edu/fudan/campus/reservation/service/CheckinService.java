@@ -18,8 +18,7 @@ import java.util.List;
 /**
  * 动态签到（R1-03）：签到码与教室关联、按时轮换；学生录码签到。
  *
- * <p>TODO(V4 调度)：@Scheduled 定时预生成下一周期签到码（当前为大屏首次读取时惰性生成）；
- * 二维码渲染归前端（M1 只出数字码，ADR-002 待定不阻塞）。
+ * 大屏按需读取，过期轮换时按教室串行生成。
  */
 @Service
 public class CheckinService {
@@ -39,11 +38,13 @@ public class CheckinService {
     }
 
     /** 教室大屏获取当前有效签到码；无有效码则立即生成（轮换周期可配）。 */
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public CheckinCode currentCode(Long roomId) {
+        roomService.lock(roomId);
         roomService.requireEnabledRoom(roomId);
         // 截断到整秒：MySQL DATETIME(0) 对小数秒四舍五入进位，
         // 同秒内的查询会因 valid_from 被进位而落空（bug⑥，实测复现）
-        LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         CheckinCode valid = codeMapper.selectOne(new LambdaQueryWrapper<CheckinCode>()
                 .eq(CheckinCode::getRoomId, roomId)
                 .le(CheckinCode::getValidFrom, now)
@@ -66,7 +67,7 @@ public class CheckinService {
     /** 学生录码签到：码 → 教室 → 本人当日待签预约 → CHECKED_IN。 */
     @Transactional
     public Booking checkin(String userId, String code) {
-        LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         CheckinCode valid = codeMapper.selectOne(new LambdaQueryWrapper<CheckinCode>()
                 .eq(CheckinCode::getCode, code == null ? "" : code.trim())
                 .le(CheckinCode::getValidFrom, now)
@@ -80,9 +81,9 @@ public class CheckinService {
         List<Booking> candidates = bookingMapper.selectList(new LambdaQueryWrapper<Booking>()
                 .eq(Booking::getUserId, userId)
                 .eq(Booking::getRoomId, valid.getRoomId())
-                .eq(Booking::getDate, LocalDate.now())
+                .between(Booking::getDate, now.toLocalDate().minusDays(1), now.toLocalDate().plusDays(1))
                 .eq(Booking::getStatus, Booking.STATUS_PENDING_SIGNIN)
-                .orderByAsc(Booking::getStartHour));
+                .orderByAsc(Booking::getDate).orderByAsc(Booking::getStartHour).last("FOR UPDATE"));
         for (Booking booking : candidates) {
             LocalDateTime start = booking.getDate().atTime(booking.getStartHour(), 0, 0);
             // 提前窗口可配（checkin.pre-window-minutes，默认 60）；开始后超过违约窗口则等调度取消（V5）

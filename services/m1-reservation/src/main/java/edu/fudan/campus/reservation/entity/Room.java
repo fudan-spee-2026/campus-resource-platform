@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 /**
- * 教室（自习室）实体，表 room（V2__room_seat.sql）。
+ * 公共目录的只读教室投影。只允许 RoomProjection 同步写入。
  */
 @TableName("room")
 public class Room {
@@ -24,6 +24,9 @@ public class Room {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private Long directoryVersion;
+    public Long getDirectoryVersion() { return directoryVersion; }
+    public void setDirectoryVersion(Long value) { this.directoryVersion = value; }
     /** 教室名（唯一），如 HGX204 */
     private String name;
     /** 楼栋/区域 */

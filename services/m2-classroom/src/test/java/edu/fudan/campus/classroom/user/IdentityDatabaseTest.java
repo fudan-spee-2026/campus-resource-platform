@@ -1,0 +1,248 @@
+package edu.fudan.campus.classroom.user;
+
+import edu.fudan.campus.classroom.auth.IdentityStatus;
+import edu.fudan.campus.classroom.auth.PasswordService;
+import edu.fudan.campus.classroom.rbac.AuthorizationMapper;
+import edu.fudan.campus.classroom.rbac.Permission;
+import edu.fudan.campus.classroom.rbac.PermissionMapper;
+import edu.fudan.campus.classroom.rbac.Role;
+import edu.fudan.campus.classroom.rbac.RoleMapper;
+import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Real Spring/MyBatis/MySQL behavior. Each test rolls back its own fixtures. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@Import(IdentityDatabaseTest.FixedTime.class)
+@Testcontainers
+@Transactional
+class IdentityDatabaseTest {
+    @Container
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+            .withDatabaseName("campus_m2")
+            .withUsername("m2_test")
+            .withPassword(UUID.randomUUID().toString());
+
+    static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 2, 10, 30);
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+    }
+
+    @Autowired edu.fudan.campus.classroom.space.SpaceDirectory directory;
+    @Autowired edu.fudan.campus.classroom.application.ApplicationApi applications;
+
+    @Test
+    void directoryPreservesLegacyIdsAndIgnoresStaleImports() {
+        var legacy = new edu.fudan.campus.common.space.Space(71L,"A102","A","SPEE",
+                java.time.LocalTime.of(8,0),java.time.LocalTime.of(22,0),1,0);
+        var initial = directory.bootstrap(java.util.List.of(legacy)).getData();
+        assertThat(initial).hasSize(1);
+        assertThat(initial.get(0).id()).isEqualTo(71);
+        var edited = new edu.fudan.campus.common.space.Space(71L,"A102","B","SPEE",legacy.openTime(),legacy.closeTime(),0,1);
+        assertThat(directory.update(71,edited).getData().version()).isEqualTo(2);
+        assertThat(directory.bootstrap(java.util.List.of(legacy)).getData().get(0).status()).isZero();
+        assertThatThrownBy(() -> directory.update(71,edited)).isInstanceOf(edu.fudan.campus.common.exception.BusinessException.class);
+    }
+
+    @Test
+    void expiredConfirmationQueuesOneCompensatingRelease() {
+        directory.bootstrap(java.util.List.of());
+        jdbc.update("""
+            INSERT INTO room_application(applicant_id,department,room_id,room_name,date,start_hour,end_hour,
+                purpose,status,version,first_approver,expires_at,request_id,fingerprint)
+            VALUES(7,'SPEE',1,'HGX204',CURRENT_DATE,10,11,'考试','CONFIRMING',2,8,?,'expire','example')
+            """,NOW.minusMinutes(1));
+        applications.expire();
+        applications.expire();
+        assertThat(jdbc.queryForObject("SELECT status FROM room_application",String.class)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox WHERE event_type='RELEASE'",Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application_history",Integer.class)).isOne();
+    }
+
+    @Autowired UserAccountMapper users;
+    @Autowired RoleMapper roles;
+    @Autowired PermissionMapper permissions;
+    @Autowired AuthorizationMapper authorization;
+    @Autowired PasswordService passwords;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired SqlSessionTemplate sqlSession;
+
+    @TestConfiguration
+    static class FixedTime {
+        @Bean
+        @Primary
+        Clock testClock() {
+            return Clock.fixed(Instant.parse("2026-11-02T02:30:00Z"), ZoneId.of("Asia/Shanghai"));
+        }
+    }
+
+    @Test
+    void userRoundTripHashesPasswordAndFillsServerTimestamps() {
+        String raw = "test-only-" + UUID.randomUUID();
+        UserAccount account = user("round-trip", raw);
+        assertThat(account.getId()).isPositive();
+        UserAccount stored = users.selectById(account.getId());
+        assertThat(stored.getPasswordHash()).isNotEqualTo(raw);
+        assertThat(passwords.matches(raw, stored.getPasswordHash())).isTrue();
+        assertThat(passwords.matches(raw + "x", stored.getPasswordHash())).isFalse();
+        assertThat(stored.getStatus()).isEqualTo(IdentityStatus.ACTIVE);
+        assertThat(stored.getDepartmentCode()).isEqualTo("SPEE");
+        assertThat(stored.getCreatedAt()).isEqualTo(NOW);
+        assertThat(stored.getUpdatedAt()).isEqualTo(NOW);
+
+        LocalDateTime previous = NOW.minusDays(1);
+        jdbc.update("UPDATE sys_user SET created_at=?,updated_at=? WHERE id=?",
+                previous, previous, account.getId());
+        // Fixture SQL bypasses MyBatis; invalidate its first-level read cache.
+        sqlSession.clearCache();
+        stored = users.selectById(account.getId());
+        stored.setDisplayName("已更新");
+        assertThat(users.updateById(stored)).isEqualTo(1);
+        UserAccount updated = users.selectById(account.getId());
+        assertThat(updated.getDisplayName()).isEqualTo("已更新");
+        assertThat(updated.getCreatedAt()).isEqualTo(previous);
+        assertThat(updated.getUpdatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void roleAndPermissionMappersFillTimestampsAndReadBack() {
+        Role role = role("CUSTOM");
+        Permission permission = new Permission();
+        permission.setCode("test:permission");
+        permission.setName("测试权限");
+        permission.setModule("m2");
+        assertThat(permissions.insert(permission)).isEqualTo(1);
+        assertThat(roles.selectById(role.getId()).getCreatedAt()).isEqualTo(NOW);
+        assertThat(permissions.selectById(permission.getId()).getCreatedAt()).isEqualTo(NOW);
+        jdbc.update("UPDATE sys_role SET updated_at=? WHERE id=?", NOW.minusDays(1), role.getId());
+        jdbc.update("UPDATE sys_permission SET updated_at=? WHERE id=?", NOW.minusDays(1), permission.getId());
+        role = roles.selectById(role.getId());
+        permission = permissions.selectById(permission.getId());
+        role.setName("修改角色");
+        permission.setName("修改权限");
+        roles.updateById(role);
+        permissions.updateById(permission);
+        assertThat(roles.selectById(role.getId()).getUpdatedAt()).isEqualTo(NOW);
+        assertThat(permissions.selectById(permission.getId()).getUpdatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void effectivePermissionsAreDistinctUnionAndReflectRevocationAndDisabledRoles() {
+        UserAccount account = user("multi-role", "fixture-" + UUID.randomUUID());
+        Role first = role("TEST_FIRST");
+        Role second = role("TEST_SECOND");
+        grant(first, "classroom:apply");
+        grant(first, "classroom:read:all");
+        grant(second, "classroom:apply");
+        grant(second, "classroom:approve:l1");
+        assign(account, first);
+        assign(account, second);
+        assertThat(authorization.findActiveRoleCodes(account.getId()))
+                .containsExactly("TEST_FIRST", "TEST_SECOND");
+        assertThat(authorization.findEffectivePermissionCodes(account.getId()))
+                .containsExactly("classroom:apply", "classroom:approve:l1", "classroom:read:all");
+
+        second.setStatus(IdentityStatus.DISABLED);
+        roles.updateById(second);
+        assertThat(authorization.findActiveRoleCodes(account.getId())).containsExactly("TEST_FIRST");
+        assertThat(authorization.findEffectivePermissionCodes(account.getId()))
+                .containsExactly("classroom:apply", "classroom:read:all");
+        jdbc.update("DELETE rp FROM sys_role_permission rp JOIN sys_permission p ON p.id=rp.permission_id "
+                + "WHERE rp.role_id=? AND p.code='classroom:apply'", first.getId());
+        sqlSession.clearCache();
+        assertThat(authorization.findEffectivePermissionCodes(account.getId()))
+                .containsExactly("classroom:read:all");
+    }
+
+    @Test
+    void disabledUserAndUnassignedUserReceiveNoAuthority() {
+        UserAccount account = user("disabled", "fixture-" + UUID.randomUUID());
+        assertThat(authorization.findActiveRoleCodes(account.getId())).isEmpty();
+        assertThat(authorization.findEffectivePermissionCodes(account.getId())).isEmpty();
+        Role role = role("TEST_ENABLED");
+        assign(account, role);
+        grant(role, "classroom:apply");
+        assertThat(authorization.findEffectivePermissionCodes(account.getId())).containsExactly("classroom:apply");
+        account.setStatus(IdentityStatus.DISABLED);
+        users.updateById(account);
+        assertThat(authorization.findActiveRoleCodes(account.getId())).isEmpty();
+        assertThat(authorization.findEffectivePermissionCodes(account.getId())).isEmpty();
+        assertThat(authorization.findEffectivePermissionCodes(Long.MAX_VALUE)).isEmpty();
+    }
+
+    @Test
+    void mysqlRejectsDuplicateUsernameAssociationsAndMissingForeignKeys() {
+        UserAccount account = user("case-name", "fixture-" + UUID.randomUUID());
+        UserAccount duplicate = users.selectById(account.getId());
+        duplicate.setId(null);
+        duplicate.setUsername("CASE-NAME");
+        assertThatThrownBy(() -> users.insert(duplicate)).isInstanceOf(DuplicateKeyException.class);
+        Role role = role("TEST_CONSTRAINT");
+        assign(account, role);
+        assertThatThrownBy(() -> assign(account, role)).isInstanceOf(DuplicateKeyException.class);
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO sys_user_role(user_id,role_id) VALUES (?,?)",
+                Long.MAX_VALUE, role.getId())).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO sys_role_permission(role_id,permission_id) VALUES (?,?)",
+                role.getId(), Long.MAX_VALUE)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE sys_user SET status='INVALID' WHERE id=?", account.getId()))
+                .isInstanceOfSatisfying(UncategorizedSQLException.class, failure ->
+                        assertThat(failure.getSQLException().getErrorCode()).isEqualTo(3819));
+    }
+
+    private UserAccount user(String username, String rawPassword) {
+        UserAccount account = new UserAccount();
+        account.setUsername(username);
+        account.setDisplayName("测试用户");
+        account.setDepartmentCode("SPEE");
+        account.setStatus(IdentityStatus.ACTIVE);
+        account.setPasswordHash(passwords.hash(rawPassword));
+        assertThat(users.insert(account)).isEqualTo(1);
+        return account;
+    }
+
+    private Role role(String code) {
+        Role role = new Role();
+        role.setCode(code);
+        role.setName("测试角色");
+        role.setStatus(IdentityStatus.ACTIVE);
+        assertThat(roles.insert(role)).isEqualTo(1);
+        return role;
+    }
+
+    private void assign(UserAccount user, Role role) {
+        jdbc.update("INSERT INTO sys_user_role(user_id,role_id) VALUES (?,?)", user.getId(), role.getId());
+    }
+
+    private void grant(Role role, String permission) {
+        assertThat(jdbc.update("INSERT INTO sys_role_permission(role_id,permission_id) "
+                + "SELECT ?,id FROM sys_permission WHERE code=?", role.getId(), permission)).isEqualTo(1);
+    }
+}

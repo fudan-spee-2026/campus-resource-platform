@@ -24,11 +24,7 @@ import java.util.List;
  * 幂等：refId / workOrderId 唯一，重复请求返回首次结果（A06）；拒绝记录走独立事务存活（见
  * {@link AllocationCommandLogger}）。
  *
- * <p>TODO(A04)：请求扩展字段 allocationRef/desiredVersion/validBefore 待契约快照评审后落地
- * （现从 refId 解析归属：形如 m2:1001:BLOCK:1 → m2:1001，解析不出则 refId 即归属）；
- * TODO(A07)：validBefore 截止语义随 A04 一起实现（当前不校验）；
- * TODO(A06)：同 refId 载荷比对（40902）与 STALE 语义待扩展字段冻结；
- * TODO(C11/E03)：/integration/* 服务身份鉴权待三组 ADR——当前 SecurityConfig permitAll 过渡。
+ * 从 refId 解析归属。已释放申请的迟到占用命令不再生效。
  */
 @Service
 public class IntegrationService {
@@ -63,10 +59,15 @@ public class IntegrationService {
     // ---------- M2 → M1：整教室 BLOCK / RELEASE（RX-01） ----------
 
     /** 事务覆盖"事实写入+快照"保证全有或全无（A05）；拒绝记录走 REQUIRES_NEW 不受回滚影响。 */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public BlockOutcome block(RoomBlockRequest request) {
+        roomService.lock(request.roomId());
         RoomAllocationCommand seen = commandLogger.findByRefId(request.refId());
         if (seen != null) {
+            if (!seen.getRoomId().equals(request.roomId()) || !seen.getDate().equals(request.date())
+                    || !seen.getAction().equals(request.action().name())
+                    || !seen.getHourSlots().replace(" ", "").equals(commandLogger.toJson(request.hourSlots())))
+                throw new BusinessException(M1ErrorCode.IDEMPOTENT_PAYLOAD_MISMATCH);
             if (RoomAllocationCommand.RESULT_REJECTED.equals(seen.getResult())) {
                 // 重放被拒命令：复现原拒绝（同错误码 + HTTP 409），不得静默返回 200
                 throw new BusinessException(codeOf(seen.getErrorCode()));
@@ -75,6 +76,8 @@ public class IntegrationService {
             return BlockOutcome.replay(seen, allocationStatus(parseAllocationRef(request.refId())));
         }
         if (request.action() == RoomBlockRequest.BlockAction.BLOCK) {
+            if (commandLogger.released(parseAllocationRef(request.refId())))
+                return new BlockOutcome(request.refId(), "ALREADY_APPLIED", 2, "RELEASED");
             return applyBlock(request);
         }
         return applyRelease(request);
@@ -145,7 +148,7 @@ public class IntegrationService {
                     fact.setVersion(1);
                     factMapper.insert(fact);
                 } else {
-                    // 同归属或已释放的槽位：置为本次 BLOCK（迟到命令语义见 TODO(A06)）
+                    // 同归属或已释放的槽位：置为本次 BLOCK
                     fact.setAllocationRef(allocationRef);
                     fact.setState(RoomAllocationFact.STATE_BLOCKED);
                     fact.setVersion(1);
@@ -188,7 +191,7 @@ public class IntegrationService {
                 RoomAllocationFact.STATE_RELEASED);
     }
 
-    /** A09：按归属查当前权威状态。TODO(C10/A09)：仅 M2 服务身份可查（待 C11）。 */
+    /** A09：按归属查当前权威状态。仅 M2 服务身份可查。 */
     public BlockOutcome allocationStatus(String allocationRef) {
         List<RoomAllocationFact> facts = factMapper.selectList(
                 new LambdaQueryWrapper<RoomAllocationFact>()
@@ -205,27 +208,29 @@ public class IntegrationService {
 
     // ---------- M3 → M1：维修下架 / 恢复（RX-02） ----------
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public String offShelf(SeatOffShelfRequest request) {
+        roomService.lock(request.roomId());
         RepairOffShelf existing = repairMapper.selectOne(new LambdaQueryWrapper<RepairOffShelf>()
                 .eq(RepairOffShelf::getWorkOrderId, request.workOrderId()));
+        if (existing != null && !existing.getRoomId().equals(request.roomId()))
+            throw new BusinessException(CommonErrorCode.CONFLICT);
         if (request.action() == SeatOffShelfRequest.OffShelfAction.OFF_SHELF) {
             if (existing != null) {
                 return "ALREADY_APPLIED"; // 幂等：工单重复请求返回首次结果
             }
             Room room = roomService.requireRoom(request.roomId());
-            // TODO(A05 待 M3 回复)：维修遇已确认占用首版返回冲突、不自动取消；
-            // 若三组重议为"维修自动挤占"，此处改为清退 + 补偿通知
+            // 只保护尚未结束的占用。历史时段保留用于统计。
             Long occupied = occupationMapper.selectCount(new LambdaQueryWrapper<SeatOccupation>()
                     .eq(SeatOccupation::getRoomId, room.getId())
-                    .ge(SeatOccupation::getDate, LocalDate.now()));
+                    .apply("TIMESTAMPADD(HOUR,hour_slot+1,date)>{0}", java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))));
             Long blocked = factMapper.selectCount(new LambdaQueryWrapper<RoomAllocationFact>()
                     .eq(RoomAllocationFact::getRoomId, room.getId())
                     .eq(RoomAllocationFact::getState, RoomAllocationFact.STATE_BLOCKED)
-                    .ge(RoomAllocationFact::getDate, LocalDate.now()));
+                    .apply("TIMESTAMPADD(HOUR,hour_slot+1,date)>{0}", java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))));
             if (occupied > 0 || blocked > 0) {
                 throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT,
-                        "该教室存在已确认占用，请人工协调（维修覆盖政策待 A05 决议）");
+                        "该教室存在已确认占用，请人工协调");
             }
             RepairOffShelf row = new RepairOffShelf();
             row.setRoomId(room.getId());
@@ -237,7 +242,15 @@ public class IntegrationService {
             return "APPLIED";
         }
         // RESTORE
-        if (existing == null || existing.getState() == RepairOffShelf.STATE_RESTORED) {
+        if (existing == null) {
+            RepairOffShelf tombstone = new RepairOffShelf();
+            tombstone.setRoomId(request.roomId());
+            tombstone.setWorkOrderId(request.workOrderId());
+            tombstone.setState(RepairOffShelf.STATE_RESTORED);
+            repairMapper.insert(tombstone);
+            return "ALREADY_APPLIED";
+        }
+        if (existing.getState() == RepairOffShelf.STATE_RESTORED) {
             return "ALREADY_APPLIED";
         }
         existing.setState(RepairOffShelf.STATE_RESTORED);
@@ -282,7 +295,7 @@ public class IntegrationService {
         return slots;
     }
 
-    /** TODO(A04)：allocationRef 改为显式字段前，从 refId 解析（m2:<id>:... → m2:<id>）。 */
+    /** 从 refId 解析（m2:<id>:... → m2:<id>）。 */
     private String parseAllocationRef(String refId) {
         if (refId != null && refId.startsWith("m2:")) {
             int second = refId.indexOf(':', 3);
@@ -299,6 +312,10 @@ public class IntegrationService {
     }
 
     private void logCommand(RoomBlockRequest request, String allocationRef, String result, Integer errorCode) {
+        if (errorCode != null) {
+            commandLogger.rejection(request, allocationRef, errorCode);
+            return;
+        }
         commandLogger.log(request.refId(), allocationRef, request.roomId(), request.date(),
                 commandLogger.toJson(request.hourSlots()), request.action().name(),
                 commandLogger.toJson(request), result, errorCode);

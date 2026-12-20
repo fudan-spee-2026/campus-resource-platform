@@ -32,7 +32,7 @@ class CheckinApiTest extends M1ApiTestBase {
     @DisplayName("大屏可取到六位签到码")
     void currentCode_isSixDigits() {
         long room = createRoom("CK-1", "08:00:00", "22:00:00");
-        ResponseEntity<JsonNode> resp = get("/rooms/" + room + "/checkin-code", null);
+        ResponseEntity<JsonNode> resp = get("/rooms/" + room + "/checkin-code", "admin-1");
         assertEquals(200, resp.getStatusCode().value());
         String codeValue = resp.getBody().get("data").get("code").asText();
         assertEquals(6, codeValue.length(), "签到码应为 6 位数字");
@@ -45,11 +45,11 @@ class CheckinApiTest extends M1ApiTestBase {
         setWindow("1440", "1440"); // 窗口放大到 24h，签到结果与真实时钟解耦
         long room = createRoom("CK-2", "00:00:00", "00:00:00"); // 24h 开放
         long seat = addSeat(room, "S1", false);
-        int hour = LocalTime.now().getHour(); // 今天任意整点都在 24h 窗口内
-        assertEquals(201, book("stu-1", seat, LocalDate.now().toString(), hour, hour + 1)
+        int hour = 0; // 今天任意整点都在 24h 窗口内
+        assertEquals(201, book("stu-1", seat, LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString(), hour, hour + 1)
                 .getStatusCode().value());
 
-        String codeValue = get("/rooms/" + room + "/checkin-code", null)
+        String codeValue = get("/rooms/" + room + "/checkin-code", "admin-1")
                 .getBody().get("data").get("code").asText();
 
         ResponseEntity<JsonNode> checkin = post("/checkins", "stu-1", "{\"code\":\"" + codeValue + "\"}");
@@ -64,7 +64,7 @@ class CheckinApiTest extends M1ApiTestBase {
     @DisplayName("错误签到码被拒")
     void wrongCode_rejected() {
         long room = createRoom("CK-3", "08:00:00", "22:00:00");
-        get("/rooms/" + room + "/checkin-code", null); // 教室有码即可
+        get("/rooms/" + room + "/checkin-code", "admin-1"); // 教室有码即可
 
         ResponseEntity<JsonNode> resp = post("/checkins", "stu-1", "{\"code\":\"000000\"}");
         assertEquals(400, resp.getStatusCode().value());
@@ -77,10 +77,10 @@ class CheckinApiTest extends M1ApiTestBase {
         setWindow("0", "0"); // 窗口清零：任何预约都不满足 [start-0, start+0)
         long room = createRoom("CK-4", "00:00:00", "00:00:00");
         long seat = addSeat(room, "S1", false);
-        int hour = LocalTime.now().getHour();
-        book("stu-1", seat, LocalDate.now().toString(), hour, hour + 1);
+        int hour = 0;
+        book("stu-1", seat, LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString(), hour, hour + 1);
 
-        String codeValue = get("/rooms/" + room + "/checkin-code", null)
+        String codeValue = get("/rooms/" + room + "/checkin-code", "admin-1")
                 .getBody().get("data").get("code").asText();
 
         ResponseEntity<JsonNode> resp = post("/checkins", "stu-1", "{\"code\":\"" + codeValue + "\"}");
@@ -90,6 +90,6 @@ class CheckinApiTest extends M1ApiTestBase {
     @Test
     @DisplayName("不存在的教室取码被拒")
     void unknownRoom_returns404() {
-        assertEquals(404, get("/rooms/999999/checkin-code", null).getStatusCode().value());
+        assertEquals(404, get("/rooms/999999/checkin-code", "admin-1").getStatusCode().value());
     }
 }

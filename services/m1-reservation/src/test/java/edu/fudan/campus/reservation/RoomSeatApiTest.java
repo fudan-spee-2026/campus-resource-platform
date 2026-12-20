@@ -63,7 +63,7 @@ class RoomSeatApiTest extends M1ApiTestBase {
     void disableRoom_cancelsFutureBookingsAndNotifies() {
         long room = createRoom("R-D", "00:00:00", "23:00:00");
         long seat = addSeat(room, "S1", false);
-        String tomorrow = java.time.LocalDate.now().plusDays(1).toString();
+        String tomorrow = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString();
         assertEquals(201, book("stu-9", seat, tomorrow, 10, 12).getStatusCode().value());
 
         ResponseEntity<JsonNode> disable = patch("/admin/rooms/" + room, "admin-1", "{\"status\":0}");
@@ -83,7 +83,7 @@ class RoomSeatApiTest extends M1ApiTestBase {
     void disableSeat_cancelsItsFutureBookings() {
         long room = createRoom("R-E", "00:00:00", "23:00:00");
         long seat = addSeat(room, "S1", false);
-        String tomorrow = java.time.LocalDate.now().plusDays(1).toString();
+        String tomorrow = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString();
         book("stu-9", seat, tomorrow, 10, 12);
 
         patch("/admin/seats/" + seat, "admin-1", "{\"status\":0}");
@@ -100,7 +100,7 @@ class RoomSeatApiTest extends M1ApiTestBase {
         long seat = addSeat(room, "S1", false);
         patch("/admin/rooms/" + room, "admin-1", "{\"status\":0}");
 
-        String tomorrow = java.time.LocalDate.now().plusDays(1).toString();
+        String tomorrow = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString();
         ResponseEntity<JsonNode> resp = book("stu-1", seat, tomorrow, 10, 11);
         assertEquals(404, resp.getStatusCode().value());
         assertEquals(40400, code(resp));

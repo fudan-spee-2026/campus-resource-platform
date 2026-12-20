@@ -50,7 +50,7 @@ public class AuditAspect {
 
     private String summarizeArgs(ProceedingJoinPoint pjp) {
         try {
-            return objectMapper.writeValueAsString(pjp.getArgs());
+            return objectMapper.writeValueAsString(java.util.Map.of("argumentCount", pjp.getArgs().length));
         } catch (Exception e) {
             return null;
         }

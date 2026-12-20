@@ -21,8 +21,6 @@ import java.util.List;
 /**
  * 管理端接口（RD-01/RD-02/系统参数）。
  *
- * <p>TODO(C03/C07)：全部待接入 JWT + RBAC（room:manage / seat:manage），
- * 当前 SecurityConfig permitAll 过渡态，严禁在联调环境暴露公网。
  */
 @RestController
 @RequestMapping("/admin")
