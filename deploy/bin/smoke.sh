@@ -3,13 +3,17 @@
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${COMPOSE_PROJECT_NAME:-} == campus-ci-* ]] || exit 2
 base=http://127.0.0.1/api/m1
+a=$(python3 -c 'from services.tests.backend_flow import login; print(login("ci-a"))')
+b=$(python3 -c 'from services.tests.backend_flow import login; print(login("ci-b"))')
 response=$(mktemp)
 trap 'rm -f "$response"' EXIT
 request() {
     local expected=$1 method=$2 route=$3 user=$4 actual
+    local token=$a
+    if [[ $user == ci-b ]]; then token=$b; fi
     shift 4
     actual=$(curl -sS --max-time 10 -o "$response" -w '%{http_code}' -X "$method" \
-        -H "X-User-Id: $user" -H 'Content-Type: application/json' "$@" "$base$route")
+        -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$@" "$base$route")
     [[ $actual == "$expected" ]] || { echo "$method $route HTTP $actual (expected $expected)" >&2; exit 1; }
     if [[ $actual == 2* ]]; then jq -e '.code == 0' "$response" >/dev/null; fi
 }

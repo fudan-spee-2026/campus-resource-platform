@@ -46,11 +46,18 @@ trap cleanup EXIT
 compose pull mysql nginx mailpit
 bash "$stack" test /dev/null apply
 node frontend/tests/nginx.mjs
+# 仅临时库使用随机管理员，走 M2 本身的初始化和登录逻辑。环境变量不写入交付包。
+CAMPUS_ADMIN_PASSWORD=$(openssl rand -hex 20)
+echo "::add-mask::$CAMPUS_ADMIN_PASSWORD"
+export CAMPUS_ADMIN_PASSWORD
+compose run --rm --no-deps -e CAMPUS_ADMIN_PASSWORD m2 --spring.main.web-application-type=none --campus.jobs=false
+python3 services/tests/backend_flow.py
 bash deploy/bin/smoke.sh
 # 全量重建应用，验证数据库复用及历史持久化。
 compose up -d --no-build --force-recreate --no-deps m1 m2 m3 nginx
 bash "$stack" test /dev/null apply
-curl -fsS --max-time 10 -H 'X-User-Id: ci-a' http://127.0.0.1/api/m1/reservations |
+token=$(python3 -c 'from services.tests.backend_flow import login; print(login("ci-a"))')
+curl -fsS --max-time 10 -H "Authorization: Bearer $token" http://127.0.0.1/api/m1/reservations |
     jq -e '.code == 0 and (.data | length == 1) and .data[0].status == 3' >/dev/null
 # 每次 CI 都核对交付镜像，生产包不包含测试专用的邮件服务。
 services=(m1 m2 m3 mysql nginx)
