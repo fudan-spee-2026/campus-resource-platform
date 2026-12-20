@@ -29,14 +29,22 @@ import java.util.List;
 public class ReservationController {
 
     private final ReservationService reservationService;
+    private final ConfigService configService;
     private final RoomMapper roomMapper;
     private final SeatMapper seatMapper;
 
     public ReservationController(ReservationService reservationService,
-                                 RoomMapper roomMapper, SeatMapper seatMapper) {
+                                 RoomMapper roomMapper, SeatMapper seatMapper, ConfigService configService) {
+        this.configService = configService;
         this.reservationService = reservationService;
         this.roomMapper = roomMapper;
         this.seatMapper = seatMapper;
+    }
+
+    /** 仅公开学生预约所需的上限。 */
+    @GetMapping("/policy")
+    public ApiResponse<java.util.Map<String, Integer>> policy() {
+        return ApiResponse.ok(java.util.Map.of("maxHours", configService.getInt(SystemConfig.KEY_MAX_HOURS, 4)));
     }
 
     /** 创建预约（R1-02）：整点、≤max-hours、开放时间、冲突双层检测。 */

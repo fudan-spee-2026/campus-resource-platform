@@ -22,12 +22,19 @@ import java.util.Map;
 @RequestMapping("/stats")
 public class StatsController {
 
+    private final RoomService rooms;
     private final BookingMapper bookingMapper;
     private final org.springframework.jdbc.core.JdbcTemplate db;
 
-    public StatsController(BookingMapper bookingMapper, org.springframework.jdbc.core.JdbcTemplate db) {
+    public StatsController(BookingMapper bookingMapper, org.springframework.jdbc.core.JdbcTemplate db, RoomService rooms) {
+        this.rooms = rooms;
         this.bookingMapper = bookingMapper;
         this.db = db;
+    }
+
+    @GetMapping("/rooms")
+    public ApiResponse<java.util.List<RoomResponse>> rooms() {
+        return ApiResponse.ok(rooms.listAll(true).stream().map(RoomResponse::from).toList());
     }
 
     /** 预约量/取消/违约统计（按日期区间，可按教室过滤）。 */

@@ -20,6 +20,6 @@ public class DirectoryRefresh implements WebMvcConfigurer {
                 projection.refresh();
                 return true;
             }
-        }).addPathPatterns("/rooms/**", "/admin/rooms/**", "/reservations/**", "/integration/rooms/**");
+        }).addPathPatterns("/rooms/**", "/admin/rooms/**", "/stats/rooms", "/reservations/**", "/integration/rooms/**");
     }
 }

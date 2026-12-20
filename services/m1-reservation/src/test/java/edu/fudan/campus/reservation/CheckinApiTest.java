@@ -17,6 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CheckinApiTest extends M1ApiTestBase {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    edu.fudan.campus.reservation.service.BookingJobs jobs;
+
     private void setWindow(String preWindow, String noshow) {
         putConfig("checkin.pre-window-minutes", preWindow);
         putConfig("noshow.cancel-after-minutes", noshow);
@@ -52,12 +55,22 @@ class CheckinApiTest extends M1ApiTestBase {
         String codeValue = get("/rooms/" + room + "/checkin-code", "admin-1")
                 .getBody().get("data").get("code").asText();
 
+        var tomorrow = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).atStartOfDay();
+        jdbc.update("UPDATE checkin_code SET valid_from = ?, valid_to = ? WHERE room_id = ?",
+                tomorrow.minusDays(3), tomorrow.minusDays(2), room);
+        assertEquals(400, post("/checkins", "stu-1", "{\"code\":\"" + codeValue + "\"}").getStatusCode().value());
+        codeValue = get("/rooms/" + room + "/checkin-code", "admin-1").getBody().at("/data/code").asText();
         ResponseEntity<JsonNode> checkin = post("/checkins", "stu-1", "{\"code\":\"" + codeValue + "\"}");
         assertEquals(0, code(checkin));
         assertEquals(1, checkin.getBody().get("data").get("status").asInt(), "应转为已签到");
         org.junit.jupiter.api.Assertions.assertFalse(
                 checkin.getBody().get("data").get("checkinTime").isNull(),
                 "签到时间不应为空（bug③ 回归）");
+        jobs.scanAt(tomorrow.minusMinutes(15));
+        jobs.scanAt(tomorrow.plusMinutes(10));
+        jobs.scanAt(tomorrow.plusDays(1));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM notification_outbox", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM violation", Integer.class));
     }
 
     @Test
