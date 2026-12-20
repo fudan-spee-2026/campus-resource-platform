@@ -50,4 +50,4 @@ npm test
 
 [CI](../.github/workflows/ci.yml)使用 npm 锁文件构建一次，执行浏览器测试，将同一份生产产物置于发布目录 `web/`，与三个后端共同验收及交付。可单独下载静态制品，服务器部署使用完整的 `campus.tgz`，无需在服务器上安装 Node。
 
-访问方法见[测试环境](../deploy/README.md#访问测试环境)。首页及子路由都由 nginx 提供，API 继续走同源代理。M2 登录尚未贯通，页面会停留在登录入口，请勿输入真实凭据。演示使用本地 `npm run dev`。连接测试机的 SSH 隧道后，可在本目录运行 `CAMPUS_URL=http://127.0.0.1:18080 node tests/nginx.mjs` 验证真实页面和 M1 查询。
+访问方法见[测试环境](../deploy/README.md#访问测试环境)。首页及子路由都由 nginx 提供，API 继续走同源代理。请使用已初始化的测试账号登录。演示使用本地 `npm run dev`。连接测试机的 SSH 隧道后，可在本目录运行 `CAMPUS_URL=http://127.0.0.1:18080 node tests/nginx.mjs` 验证真实页面和 M1 查询。

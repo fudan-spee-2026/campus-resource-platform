@@ -50,8 +50,8 @@ docs/              需求 · 架构 · API 契约 · ADR · 课程材料
 
 - 按[开发流程](AGENTS.md)从最新主干创建分支。PR 的「构建与测试」通过后即可 Squash 合入 main。
 - [CI](.github/workflows/ci.yml) 在分支提交、PR、版本标签及手动触发时执行前端构建和浏览器测试、Maven 验证、镜像构建、临时 MySQL 初始化及网关业务验收。
-- **测试环境** 由 main 通过 CI 后自动部署。**生产环境** 由主干历史中的 `vX.Y.Z` 标签发起，经人工审批后部署。回退优先重跑旧标签的部署作业。
-- 测试和生产由各自的仓库变量控制。服务器接入、SSH 交付、密钥模板、验收和回退见 [CI/CD 接入说明](deploy/README.md)。
+- **测试环境** 由服务器主动拉取 main 通过 CI 后签发的制品。**生产环境** 由主干历史中的 `vX.Y.Z` 标签发起，经人工审批后部署。回退优先重新审批并签发旧标签原制品。
+- 测试和生产由各自的仓库变量控制。[服务器接入](deploy/pull/README.md)、签名交付、密钥模板、验收和回退见 [CI/CD 接入说明](deploy/README.md)。
 - [main 分支保护设置](https://github.com/fudan-spee-2026/campus-resource-platform/settings/branches)要求通过 PR 和最新 CI 检查，管理员同样受限。
 
 ## 文档
