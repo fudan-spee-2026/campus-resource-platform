@@ -81,10 +81,42 @@ jobs:
     name: 测试环境
     needs: build
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_TEST_ENABLED == 'true'
-    uses: ./.github/workflows/deploy-test.yml
-    with:
-      artifact: ${{ needs.build.outputs.artifact }}
-      digest: ${{ needs.build.outputs.digest }}
+    runs-on: ubuntu-latest
+    environment: test
+    concurrency: campus-test
+    timeout-minutes: 20
+    steps:
+      - name: 拒绝落后的 main 构建覆盖较新版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ $latest == "$GITHUB_SHA" ]] || { echo "main 已更新，请使用最新流水线"; exit 1; }
+      - name: 取回本次 CI 制品
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/bundle
+      - name: 验证摘要并部署
+        working-directory: ${{ runner.temp }}/bundle
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            [[ -n ${!name:-} ]] || { echo "::error::test 环境未提供 $name"; exit 1; }
+          done
+          [[ $DIGEST =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  campus.tgz" | sha256sum -c -
+          tar -xzf campus.tgz deploy/bin/deliver.sh
+          bash deploy/bin/deliver.sh test
 
   prod:
     name: 生产环境

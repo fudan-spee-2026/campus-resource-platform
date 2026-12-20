@@ -10,7 +10,7 @@
 |---|---|---|
 | 普通分支 push 或手动运行 | 分支构建与测试 | 无 |
 | 创建或更新 PR | 构建与测试，验证 PR 合入目标分支后的结果 | 无 |
-| main push 或手动选择 main | 构建与测试 | 仅当仓库变量 `DEPLOY_TEST_ENABLED=true` 时调用 [测试部署](../.github/workflows/deploy-test.yml) |
+| main push 或手动选择 main | 构建与测试 | 仅当仓库变量 `DEPLOY_TEST_ENABLED=true` 时运行直接绑定 test 环境的[测试部署作业](../.github/workflows/ci.yml) |
 | 推送 v 开头的标签或手动选择该标签 | 构建与测试 | 仅当 `DEPLOY_PROD_ENABLED=true` 时调用 [生产发布](../.github/workflows/deploy-prod.yml)，核验版本格式、主干归属、审批规则后等待审批 |
 
 ```mermaid

@@ -115,8 +115,7 @@ campus-resource-platform/
 │
 └── .github/
     └── workflows/
-        ├── ci.yml                  # 前后端验证、整栈验收与部署入口
-        ├── deploy-test.yml         # 测试环境部署
+        ├── ci.yml                  # 前后端验证、整栈验收、测试部署与生产入口
         └── deploy-prod.yml         # 生产环境发布
 ```
 
