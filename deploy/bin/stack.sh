@@ -23,7 +23,7 @@ for app in m1 m2 m3; do
     [[ $revision == "$RELEASE_SHA" ]] || { echo "镜像版本不匹配 $app" >&2; exit 1; }
 done
 
-compose up -d --no-build --wait --wait-timeout 210
+compose up -d --no-build --pull never --wait --wait-timeout 210
 # 服务更新后强制刷新 nginx 的上游 DNS，包括重跑同一版本时。
 compose exec -T nginx nginx -t
 compose exec -T nginx nginx -s reload
@@ -53,6 +53,8 @@ until ready; do
     fi
     sleep 3
 done
+
+python3 bin/check-web.py
 
 # 用每个应用自己的账号检查本库的 Flyway 成功记录和其他库的不可见性。
 compose exec -T mysql bash -se <<'MYSQL'

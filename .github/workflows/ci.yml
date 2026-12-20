@@ -48,7 +48,7 @@ jobs:
           npm test
       - name: Maven 全模块验证（真实 MySQL）
         run: ./mvnw -B -ntp verify
-      - name: 打包应用镜像、从空库启动、执行网关和持久化验收
+      - name: 打包前后端、从空库启动、执行网关和持久化验收
         id: stack
         env:
           PACKAGE_RELEASE: ${{ github.event_name != 'pull_request' && ((github.ref == 'refs/heads/main' && vars.DEPLOY_TEST_ENABLED == 'true') || (startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PROD_ENABLED == 'true')) }}
@@ -60,7 +60,7 @@ jobs:
           path: frontend/dist/
           if-no-files-found: error
           retention-days: 7
-      - name: 保存已验证的应用镜像和部署配置
+      - name: 保存经过整栈验收的前端、镜像和部署配置
         id: bundle
         if: steps.stack.outputs.digest != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -74,7 +74,7 @@ jobs:
         env:
           ARTIFACT: ${{ steps.bundle.outputs.artifact-id }}
         run: |
-          echo "CI 通过 · $GITHUB_SHA · 前端浏览器测试、三服务与临时 MySQL 验收完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "CI 通过 · $GITHUB_SHA · 前端浏览器测试、nginx 页面、三服务与临时 MySQL 验收完成" >> "$GITHUB_STEP_SUMMARY"
           if [[ -z $ARTIFACT ]]; then echo "本次仅验证，未部署。" >> "$GITHUB_STEP_SUMMARY"; fi
 
   test:

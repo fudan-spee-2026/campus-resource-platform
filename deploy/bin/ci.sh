@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# 仅供 GitHub 托管 runner 使用。调用前根目录 ./mvnw verify 必须成功。
+# 仅供 GitHub 托管 runner 使用。调用前前端构建与测试、根目录 ./mvnw verify 必须成功。
 set -euo pipefail
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ ]] || exit 2
 export RELEASE_SHA=$GITHUB_SHA
 export COMPOSE_PROJECT_NAME="campus-ci-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 work=$(mktemp -d "${RUNNER_TEMP:?}/campus.XXXXXXXX")
-mkdir -p "$work/deploy/"{bin,mysql,nginx} "$work/context"
+mkdir -p "$work/deploy/"{bin,mysql,nginx,web/assets} "$work/context"
 # 白名单打包，排除环境文件、Git 数据、工作目录和本地开发凭据。
 cp deploy/compose.{services,test,prod}.yml "$work/deploy/"
-cp deploy/bin/{stack.sh,check-config.py,install.sh,deliver.sh} "$work/deploy/bin/"
+cp deploy/bin/{stack.sh,check-config.py,check-web.py,install.sh,deliver.sh} "$work/deploy/bin/"
 cp deploy/mysql/init-server.sh "$work/deploy/mysql/"
 cp deploy/nginx/nginx.conf "$work/deploy/nginx/"
+cp frontend/dist/{index.html,mark.svg} "$work/deploy/web/"
+cp frontend/dist/assets/*.{js,css} "$work/deploy/web/assets/"
 echo "$RELEASE_SHA" > "$work/deploy/revision.txt"
 for key in MYSQL_ROOT_PASSWORD M1_DB_PASSWORD M2_DB_PASSWORD M3_DB_PASSWORD JWT_SHARED_SECRET; do
     value=$(openssl rand -hex 32)
@@ -23,13 +25,11 @@ bash "$stack" test /dev/null check
 if JWT_SHARED_SECRET=short bash "$stack" test /dev/null check 2>/dev/null; then exit 1; fi
 if M2_DB_PASSWORD=$M1_DB_PASSWORD bash "$stack" test /dev/null check 2>/dev/null; then exit 1; fi
 
-images=()
 for module in m1-reservation m2-classroom m3-maintenance; do
     image="campus/${module%%-*}:$RELEASE_SHA"
     cp "services/$module"/target/*.jar "$work/context/app.jar"
     docker build --label "org.opencontainers.image.revision=$RELEASE_SHA" \
         -t "$image" -f deploy/Dockerfile.runtime "$work/context"
-    images+=("$image")
 done
 
 compose() { docker compose --env-file /dev/null -f "$work/deploy/compose.test.yml" "$@"; }
@@ -42,13 +42,23 @@ cleanup() {
     compose down --volumes --remove-orphans
 }
 trap cleanup EXIT
+# 基础镜像也在 CI 获取。服务器禁止重新拉取，包括带 latest 标签的 MailPit。
+compose pull mysql nginx mailpit
 bash "$stack" test /dev/null apply
+node frontend/tests/nginx.mjs
 bash deploy/bin/smoke.sh
 # 全量重建应用，验证数据库复用及历史持久化。
 compose up -d --no-build --force-recreate --no-deps m1 m2 m3 nginx
 bash "$stack" test /dev/null apply
 curl -fsS --max-time 10 -H 'X-User-Id: ci-a' http://127.0.0.1/api/m1/reservations |
     jq -e '.code == 0 and (.data | length == 1) and .data[0].status == 3' >/dev/null
+# 每次 CI 都核对交付镜像，生产包不包含测试专用的邮件服务。
+services=(m1 m2 m3 mysql nginx)
+if [[ $GITHUB_REF != refs/tags/* ]]; then services+=(mailpit); fi
+compose config --images "${services[@]}" > "$work/images.txt"
+mapfile -t images < "$work/images.txt"
+(( ${#images[@]} == ${#services[@]} ))
+docker image inspect "${images[@]}" >/dev/null
 if [[ ${PACKAGE_RELEASE:-false} == true ]]; then
     docker save -o "$work/images.tar" "${images[@]}"
     tar -C "$work" -czf "$RUNNER_TEMP/campus.tgz" deploy images.tar
