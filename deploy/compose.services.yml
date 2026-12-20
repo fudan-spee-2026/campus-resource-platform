@@ -57,8 +57,6 @@ services:
   nginx:
     image: nginx:1.27
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:80:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./revision.txt:/usr/share/nginx/html/revision.txt:ro

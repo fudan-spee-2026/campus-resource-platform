@@ -2,21 +2,31 @@ name: campus-prod
 services:
   mysql:
     extends: {file: compose.services.yml, service: mysql}
+    image: campus/prod/mysql:${RELEASE_SHA:?}
     volumes:
       - campus-prod-mysql-data:/var/lib/mysql
   nginx:
     extends: {file: compose.services.yml, service: nginx}
+    image: campus/prod/nginx:${RELEASE_SHA:?}
+    ports: ["127.0.0.1:18090:80"]
   m1:
     extends: {file: compose.services.yml, service: m1}
+    image: campus/prod/m1:${RELEASE_SHA:?}
   m2:
     extends: {file: compose.services.yml, service: m2}
+    image: campus/prod/m2:${RELEASE_SHA:?}
   m3:
     extends: {file: compose.services.yml, service: m3}
+    image: campus/prod/m3:${RELEASE_SHA:?}
     environment:
       MAIL_HOST: ${MAIL_HOST:?生产环境需设置 SMTP}
       MAIL_PORT: ${MAIL_PORT:-587}
-      MAIL_USERNAME: ${MAIL_USERNAME:?}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:?}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  smtp-sandbox:
+    profiles: [sandbox]
+    image: campus/prod/mailpit:${RELEASE_SHA:?}
+    restart: unless-stopped
 
 volumes:
   campus-prod-mysql-data:

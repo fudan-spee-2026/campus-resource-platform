@@ -6,6 +6,13 @@ stage=${1:?test 或 prod}
 [[ $stage == test || $stage == prod ]] || exit 2
 [[ ${RELEASE_SHA:-} =~ ^[0-9a-f]{40}$ && $(cat revision.txt) == "$RELEASE_SHA" ]] || exit 2
 env_file=${2:?缺少环境文件路径}
+port=80
+prefix=campus
+if [[ $stage == prod ]]; then
+    port=18090
+    prefix=campus/prod
+fi
+base=http://127.0.0.1:$port
 compose() {
     docker compose --env-file "$env_file" -f "compose.$stage.yml" "$@"
 }
@@ -18,28 +25,33 @@ case ${3:-} in
 esac
 
 for app in m1 m2 m3; do
-    image="campus/$app:$RELEASE_SHA"
+    image="$prefix/$app:$RELEASE_SHA"
     revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
     [[ $revision == "$RELEASE_SHA" ]] || { echo "镜像版本不匹配 $app" >&2; exit 1; }
 done
 
 compose up -d --no-build --pull never --wait --wait-timeout 210
+for app in m1 m2 m3; do
+    running=$(docker inspect -f '{{.Image}}' "$(compose ps -q "$app")")
+    [[ $running == "$(docker image inspect -f '{{.Id}}' "$prefix/$app:$RELEASE_SHA")" ]] ||
+        { echo "$app 实际容器与制品不一致" >&2; exit 1; }
+done
 # 服务更新后强制刷新 nginx 的上游 DNS，包括重跑同一版本时。
 compose exec -T nginx nginx -t
 compose exec -T nginx nginx -s reload
 
 # 401 只验证未授权访问，登录与业务行为由 CI 在隔离环境单独验证。
 status() {
-    curl -s -H 'Accept: application/json' -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1$1"
+    curl -s -H 'Accept: application/json' -o /dev/null -w '%{http_code}' --max-time 4 "$base$1"
 }
 ready() {
-    [[ $(curl -fsS --max-time 4 http://127.0.0.1/revision.txt) == "$RELEASE_SHA" ]] &&
+    [[ $(curl -fsS --max-time 4 "$base/revision.txt") == "$RELEASE_SHA" ]] &&
     [[ $(status /api/m1/admin/rooms) == 401 ]] &&
     [[ $(status /api/m1/integration/rooms/block) == 403 ]] &&
     [[ $(status /api/m2/v3/api-docs) == 401 ]] &&
     [[ $(status /api/m3/v3/api-docs) == 401 ]] &&
     [[ $(status /api/auth/login) == 401 ]] &&
-    curl -fsS --max-time 4 http://127.0.0.1/api/m1/rooms |
+    curl -fsS --max-time 4 "$base/api/m1/rooms" |
         jq -e '.code == 0 and (.data | type == "array")' >/dev/null
 }
 deadline=$((SECONDS + 180))
@@ -55,7 +67,7 @@ until ready; do
     sleep 3
 done
 
-python3 bin/check-web.py
+python3 bin/check-web.py "$port"
 
 # 用每个应用自己的账号检查本库的 Flyway 成功记录和其他库的不可见性。
 compose exec -T mysql bash -se <<'MYSQL'
