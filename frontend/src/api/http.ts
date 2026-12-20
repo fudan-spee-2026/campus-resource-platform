@@ -87,8 +87,19 @@ async function pages<T>(path: string) {
 
 export const http = {
   rooms: (admin = false) => request<Room[]>(admin ? '/m1/admin/rooms' : '/m1/rooms'),
-  seats: (id: number, admin = false) =>
-    request<Seat[]>((admin ? '/m1/admin/rooms/' : '/m1/rooms/') + id + '/seats'),
+  statsRooms: () => request<Room[]>('/m1/stats/rooms'),
+  policy: () => request<{ maxHours: number }>('/m1/reservations/policy'),
+  seats: (id: number, admin = false, slot?: Slot) => {
+    const query = slot
+      ? '?' +
+        new URLSearchParams({
+          date: slot.date,
+          startHour: String(slot.startHour),
+          endHour: String(slot.endHour),
+        })
+      : ''
+    return request<Seat[]>((admin ? '/m1/admin/rooms/' : '/m1/rooms/') + id + '/seats' + query)
+  },
   book: (seatId: number, slot: Slot) =>
     request<Booking>('/m1/reservations', 'POST', { seatId, ...slot }),
   bookings: () => request<Booking[]>('/m1/reservations'),

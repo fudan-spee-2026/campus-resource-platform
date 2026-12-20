@@ -33,7 +33,7 @@ const selected = ref<Seat>()
 const modal = ref(false)
 const { run, busy, error } = useTask()
 const { run: submit, busy: sending, error: failure } = useTask()
-const max = computed(() => sandbox?.setting('booking.max-hours') ?? 24)
+const max = ref(4)
 const invalid = computed(() => validateSlot(slot.value, max.value))
 const buildings = computed(() => [...new Set(rooms.value.map((r) => r.building))])
 const filtered = computed(() =>
@@ -65,9 +65,11 @@ function load() {
   selected.value = undefined
   run(async () => {
     sandbox?.sweep()
-    rooms.value = await api.rooms()
+    const [directory, policy] = await Promise.all([api.rooms(), api.policy()])
+    max.value = policy.maxHours
+    rooms.value = directory
     seats.value = {}
-    // Only the demo has enough information to show per-room vacancy.
+    if (!demo) void fetchSeats(room.value)
     if (demo) for (const r of rooms.value) seats.value[r.id] = await api.seats(r.id)
   })
 }
@@ -77,21 +79,39 @@ async function fetchSeats(r?: Room) {
   if (demo) return
   const version = ++sequence
   seatError.value = ''
-  if (!r) return
+  seats.value = {}
+  if (!r || invalid.value || blocked(r)) return
   try {
-    const data = await api.seats(r.id)
+    const data = await api.seats(r.id, false, slot.value)
     if (version === sequence) seats.value[r.id] = data
   } catch (e) {
     if (version === sequence) seatError.value = (e as Error).message
   }
 }
-watch(room, fetchSeats)
+watch(
+  [() => room.value?.id, slot],
+  () => {
+    if (!busy.value) void fetchSeats(room.value)
+  },
+  { deep: true },
+)
 onMounted(load)
 function reserve() {
   submit(async () => {
     const message = validateSlot(slot.value, max.value)
     if (message) throw new Error(message)
-    await api.book(selected.value!.id, slot.value)
+    try {
+      await api.book(selected.value!.id, slot.value)
+    } catch (e) {
+      if (!demo) {
+        modal.value = false
+        selected.value = undefined
+        await fetchSeats(room.value)
+        error.value = (e as Error).message
+        return
+      }
+      throw e
+    }
     modal.value = false
     notify('预约成功，可在我的预约中签到')
     await router.push('/bookings')
@@ -115,7 +135,7 @@ function showConfirmation() {
               ' 小时，请在开始后 ' +
               sandbox?.setting('noshow.cancel-after-minutes') +
               ' 分钟内签到。'
-            : '按整点预约，到达教室后请使用大屏上的动态码签到。'
+            : '按整点预约，单次最多 ' + max + ' 小时。到达教室后请使用大屏上的动态码签到。'
         }}
       </p>
     </div>
@@ -191,7 +211,7 @@ function showConfirmation() {
         </div>
       </div>
       <p v-if="!demo" class="hint row">
-        <Info />按编号排列，实际位置以现场为准。时段冲突将在提交时校验。
+        <Info />仅列出所选时段的可用座位，按编号排列。提交时会再次检查余量。
       </p>
       <div class="empty" v-if="seatError || blocked(room) || !visible.length || invalid">
         {{

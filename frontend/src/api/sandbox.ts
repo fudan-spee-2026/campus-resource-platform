@@ -162,7 +162,9 @@ function processOrder(o: Order, action: string, f: Record<string, string | numbe
   const mine = o.assigneeId === actor() && can('maintenance:work')
   switch (action) {
     case 'assignment': {
-      requireThat(can('maintenance:dispatch') && ['REPORTED', 'ASSIGNED'].includes(o.status))
+      requireThat(
+        can('maintenance:dispatch') && ['REPORTED', 'ASSIGNED', 'IN_PROGRESS'].includes(o.status),
+      )
       const user = db.users.find(
         (u) =>
           u.id === f.assigneeId &&
@@ -171,7 +173,7 @@ function processOrder(o: Order, action: string, f: Record<string, string | numbe
       )
       requireThat(user && user.id !== o.assigneeId, '请选择其他在岗维修员')
       if (o.assigneeId) requireThat(f.reason, '请说明改派原因')
-      o.status = 'ASSIGNED'
+      if (o.status === 'REPORTED') o.status = 'ASSIGNED'
       o.assigneeId = user.id
       o.deadlineAt ??= campusTime(Date.now() + 86400000)
       o.history.push(entry('派单给' + user.displayName, String(f.reason || '')))
@@ -218,6 +220,12 @@ function processOrder(o: Order, action: string, f: Record<string, string | numbe
 export const local: Api = {
   async rooms(admin = false) {
     return db.rooms.filter((r) => admin || r.status).map(copy)
+  },
+  async statsRooms() {
+    return db.rooms.map(copy)
+  },
+  async policy() {
+    return { maxHours: setting('booking.max-hours') }
   },
   async seats(id, admin = false) {
     return db.seats.filter((s) => s.roomId === id && (admin || s.status)).map(copy)
@@ -306,15 +314,34 @@ export const local: Api = {
     sweep()
     const all = db.bookings.filter((b) => b.date >= from && b.date <= to)
     const rows = all.filter((b) => !id || id === b.roomId)
+    const days = (Date.parse(to) - Date.parse(from)) / 86400000 + 1
+    const enabled = db.rooms.filter((r) => r.status && (!id || id === r.id))
+    const seats = db.seats.filter((s) => s.status && enabled.some((r) => r.id === s.roomId))
+    const capacityHours = enabled.reduce(
+      (n, r) =>
+        n +
+        days *
+          seats.filter((s) => s.roomId === r.id).length *
+          ((Number(r.closeTime.slice(0, 2)) || 24) - Number(r.openTime.slice(0, 2))),
+      0,
+    )
+    const occupiedHours = rows.reduce(
+      (n, b) =>
+        n + (b.status === 3 || !seats.some((s) => s.id === b.seatId) ? 0 : b.endHour - b.startHour),
+      0,
+    )
     const count = (status: number) => rows.filter((b) => b.status === status).length
     return {
       total: rows.length,
       pending: count(0),
       checkedIn: count(1),
       cancelled: count(3),
-      violations: all.filter((b) => b.cancelReason === 'NOSHOW').length,
-      activeSeats: db.seats.filter((s) => s.status && (!id || s.roomId === id)).length,
-      occupiedHours: rows.reduce((n, b) => n + (b.status === 3 ? 0 : b.endHour - b.startHour), 0),
+      completed: count(2),
+      violations: rows.filter((b) => b.cancelReason === 'NOSHOW').length,
+      activeSeats: seats.length,
+      occupiedHours,
+      capacityHours,
+      utilization: capacityHours ? occupiedHours / capacityHours : 0,
     }
   },
   async applications(review) {

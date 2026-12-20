@@ -157,7 +157,9 @@ function closeDialog() {
       <div class="actions">
         <button class="text" @click="open('detail', o)">详情</button>
         <button
-          v-if="can('maintenance:dispatch') && ['REPORTED', 'ASSIGNED'].includes(o.status)"
+          v-if="
+            can('maintenance:dispatch') && ['REPORTED', 'ASSIGNED', 'IN_PROGRESS'].includes(o.status)
+          "
           class="outline"
           @click="open('assignment', o)"
         >

@@ -207,7 +207,7 @@ test('超过签到窗口后记录违约并计入运营统计', async ({ page }) 
   await click('运营统计')
   await page.getByLabel('开始日期').fill('2026-12-22')
   await click('查询统计')
-  await expect(page.locator('.stats')).toContainText('全校违约次数1')
+  await expect(page.locator('.stats')).toContainText('违约次数1')
   await expect(page.locator('.stats')).toContainText('占用小时数0')
 })
 

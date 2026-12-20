@@ -17,7 +17,10 @@ const labels: Record<string, string> = {
   pending: '待签到',
   checkedIn: '已签到',
   cancelled: '已取消',
-  violations: '全校违约次数',
+  completed: '已完成',
+  violations: '违约次数',
+  capacityHours: '可用座位小时数',
+  utilization: '座位利用率',
   occupiedHours: '占用小时数',
   activeSeats: '启用座位数',
 }
@@ -49,11 +52,12 @@ onMounted(() =>
       configs.value = await api.configs()
       return
     }
-    rooms.value = await api.rooms()
     if (props.tab === '运营统计') {
+      rooms.value = await api.statsRooms()
       await query()
       return
     }
+    rooms.value = (await api.rooms(true)).filter((r) => r.status)
     id.value = rooms.value[0]?.id || 0
     if (disposed) return
     timer = window.setInterval(() => {
@@ -84,7 +88,13 @@ function save(config: Config) {
       <input
         style="max-width: 110px"
         type="number"
-        min="1"
+        :min="
+          ['booking.max-hours', 'checkin.code-rotate-seconds', 'noshow.cancel-after-minutes'].includes(
+            c.configKey,
+          )
+            ? 1
+            : 0
+        "
         :max="c.configKey === 'booking.max-hours' ? 24 : 2147483647"
         required
         :aria-label="c.description"
@@ -113,7 +123,7 @@ function save(config: Config) {
       <label class="grow">开始日期<input required type="date" v-model="from" /></label
       ><label class="grow">结束日期<input required type="date" v-model="to" /></label>
       <label class="grow"
-        >教室<select v-model="id">
+        >教室<select aria-label="统计教室" v-model="id">
           <option :value="0">全部教室</option>
           <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.name }}</option>
         </select></label
@@ -123,10 +133,20 @@ function save(config: Config) {
     <div class="stats">
       <div class="inset" v-for="(label, key) in labels" :key="key">
         <p>{{ label }}</p>
-        <h1>{{ stats[key] ?? '—' }}</h1>
+        <h1>
+          {{
+            stats[key] == null
+              ? '—'
+              : key === 'utilization'
+                ? (stats[key] * 100).toFixed(1) + '%'
+                : stats[key]
+          }}
+        </h1>
       </div>
     </div>
-    <p>违约次数按全校统计，教室筛选只影响其他指标。占用小时数为区间内个人预约的座位小时数。</p>
+    <p>
+      违约次数按所选日期和教室统计。利用率为个人预约占用小时数除以按当前开放时间和启用座位计算的可用座位小时数。
+    </p>
   </template>
 </template>
 <style scoped>
