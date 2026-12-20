@@ -51,7 +51,13 @@ CAMPUS_ADMIN_PASSWORD=$(openssl rand -hex 20)
 echo "::add-mask::$CAMPUS_ADMIN_PASSWORD"
 export CAMPUS_ADMIN_PASSWORD
 compose run --rm --no-deps -e CAMPUS_ADMIN_PASSWORD m2 --spring.main.web-application-type=none --campus.jobs=false
+TEST_DAY=$(TZ=Asia/Shanghai date -d '+2 days' +%F)
+export TEST_DAY
 python3 services/tests/backend_flow.py
+# 在 Linux 临时网络读取 Mailpit，不向公网或共享测试机发布邮件端口。
+mail_ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(compose ps -q mailpit)")
+TEST_MAILPIT="http://$mail_ip:8025" python3 -B services/tests/mail_flow.py
+node frontend/tests/live.mjs
 bash deploy/bin/smoke.sh
 # 全量重建应用，验证数据库复用及历史持久化。
 compose up -d --no-build --force-recreate --no-deps m1 m2 m3 nginx
