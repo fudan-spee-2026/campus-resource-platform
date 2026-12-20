@@ -51,7 +51,7 @@ jobs:
       - name: 打包前后端、从空库启动、执行网关和持久化验收
         id: stack
         env:
-          PACKAGE_RELEASE: ${{ github.event_name != 'pull_request' && ((github.ref == 'refs/heads/main' && vars.DEPLOY_TEST_ENABLED == 'true') || (startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PROD_ENABLED == 'true')) }}
+          PACKAGE_RELEASE: ${{ github.event_name != 'pull_request' && ((github.ref == 'refs/heads/main' && (vars.PACKAGE_TEST_ENABLED == 'true' || vars.DEPLOY_TEST_ENABLED == 'true')) || (startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PROD_ENABLED == 'true')) }}
         run: bash deploy/bin/ci.sh
       - name: 保存前端静态制品
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -73,9 +73,14 @@ jobs:
       - name: 记录验证范围
         env:
           ARTIFACT: ${{ steps.bundle.outputs.artifact-id }}
+          TEST_SSH: ${{ vars.DEPLOY_TEST_ENABLED }}
         run: |
           echo "CI 通过 · $GITHUB_SHA · 前端浏览器测试、nginx 页面、三服务与临时 MySQL 验收完成" >> "$GITHUB_STEP_SUMMARY"
-          if [[ -z $ARTIFACT ]]; then echo "本次仅验证，未部署。" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [[ -z $ARTIFACT ]]; then
+            echo "本次仅验证，未部署。" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ $GITHUB_REF == refs/heads/main && $TEST_SSH != true ]]; then
+            echo '测试制品已就绪，等待白名单 Mac 执行 `bash deploy/bin/deploy-test-mac.sh --apply`。' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   test:
     name: 测试环境

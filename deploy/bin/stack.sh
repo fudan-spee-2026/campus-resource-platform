@@ -28,7 +28,7 @@ compose up -d --no-build --pull never --wait --wait-timeout 210
 compose exec -T nginx nginx -t
 compose exec -T nginx nginx -s reload
 
-# 主干的 M2、M3 仍为 Spring Security 默认配置，401 只表明 HTTP 路由可达。
+# 未携带令牌时的 401 只验证访问控制，登录与业务行为由隔离 CI 单独验收。
 status() {
     curl -s -H 'Accept: application/json' -o /dev/null -w '%{http_code}' --max-time 4 "http://127.0.0.1$1"
 }
