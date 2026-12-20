@@ -13,6 +13,21 @@ root=/opt/campus/$stage
 exec 9>"$root/deploy.lock"
 flock -n 9 || { echo "部署进行中" >&2; exit 1; }
 bash deploy/bin/stack.sh "$stage" "$env_file" check
+if [[ $stage == prod && -L $root/current ]]; then
+    # 若当前数据库不可读，停止升级，避免覆盖尚待排查的现场。
+    backup=$(mktemp -d "$root/backup.XXXXXXXX")
+    for module in m1 m2 m3; do
+        docker compose --env-file "$env_file" -f deploy/compose.prod.yml exec -T mysql \
+            bash -euc 'key="${1^^}_DB_PASSWORD"
+                MYSQL_PWD="${!key}" mysqldump -h127.0.0.1 -u "campus_$1" --single-transaction \
+                    --no-tablespaces --set-gtid-purged=OFF --hex-blob "campus_$1"' -- "$module" |
+            gzip >"$backup/$module.sql.gz"
+        gzip -t "$backup/$module.sql.gz"
+    done
+    cp "$root/current/revision.txt" "$backup/"
+    (cd "$backup" && sha256sum ./*.sql.gz > SHA256SUMS)
+    echo "已备份三个业务库至 $backup"
+fi
 docker load -i images.tar
 release=$(mktemp -d "$root/$GITHUB_SHA.XXXXXXXX")
 cp -R deploy/. "$release/"
