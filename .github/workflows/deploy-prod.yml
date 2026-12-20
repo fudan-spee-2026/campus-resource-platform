@@ -23,5 +23,9 @@ jobs:
           [[ $(gh api "$repo/commits/$GITHUB_REF_NAME" --jq .sha) == "$GITHUB_SHA" ]]
           [[ $(gh api "$repo/compare/$GITHUB_SHA...main" --jq .status) =~ ^(ahead|identical)$ ]]
           gh api "$repo/environments/production" |
-            jq -e 'any(.protection_rules[]; .type=="required_reviewers" and (.reviewers | length > 0))' >/dev/null ||
+            jq -e '.can_admins_bypass == false and .deployment_branch_policy.custom_branch_policies and
+              any(.protection_rules[]; .type=="required_reviewers" and (.reviewers | length > 0))' >/dev/null
+          gh api "$repo/environments/production/deployment-branch-policies" |
+            jq -e '.total_count == 1 and .branch_policies[0].type == "tag" and
+              .branch_policies[0].name == "v*"' >/dev/null ||
             { echo "production 缺少可用的人工审批规则，阻止发布"; exit 1; }
