@@ -1,6 +1,6 @@
 # CI/CD 接入与验收
 
-[查看 CI 运行记录](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/ci.yml) · [工作流入口](../.github/workflows/ci.yml) · [ADR-010](../docs/decisions/ADR-010-ci-delivery.md) · [main 保护截图](../docs/evidence/main-protection-2026-12-20.png)
+[查看 CI 运行记录](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/ci.yml) · [工作流入口](../.github/workflows/ci.yml) · [ADR-010](../docs/decisions/ADR-010-ci-delivery.md) · [开发流程](../AGENTS.md)
 
 **当前交付边界**。仓库已公开，main 保护已生效。测试和生产开关默认关闭，服务器凭据另行配置。CI 通过表示临时环境验收完成。确认服务器已更新还需检查部署作业、运行镜像和版本文件。开发依赖仍使用 compose.local.yml。
 
@@ -15,7 +15,7 @@
 
 ```mermaid
 flowchart TD
-    A[分支提交、PR、main、版本标签] --> B[ShellCheck 与 Maven verify]
+    A[分支提交、PR、main、版本标签] --> B[ShellCheck、前端构建与浏览器测试、Maven verify]
     B --> C[构建三个 Java 17 应用镜像]
     C --> D[空库启动、预约验证、重建后查询]
     D --> E{目标及开关}
@@ -27,18 +27,19 @@ flowchart TD
     I --> J[复核摘要、Compose 更新、只读验收]
 ```
 
-main 禁止直接推送、强推和删除。管理员同样受保护。PR 需与主干同步，GitHub Actions 的“构建与测试”必须通过，至少一人批准。涉及公共改动时按 [AGENTS.md](../AGENTS.md) 另行核对跨组评审，按 PR 标题 Squash 合并。GitHub 的审批计数本身不区分模块组。
+main 禁止直接推送、强推和删除。管理员同样受保护。PR 与主干同步且 GitHub Actions 的“构建与测试”通过后，即可按 PR 标题 Squash 合并。生产发布仍使用独立的环境审批。
 
 ## 验收范围与失败定位
 
 | 阶段 | 实际检查 | 失败时先看 |
 |---|---|---|
+| 前端验证 | Node 24 安装锁定依赖、类型检查、生产构建和 Playwright 浏览器测试 | 查看失败用例与 [前端验收表](../frontend/README.md#验收表) |
 | Java 验证 | Java 17 和 `./mvnw -B -ntp verify`，执行 Testcontainers MySQL 测试 | 失败模块的 Surefire 输出、Docker 和依赖下载 |
 | [镜像及空库](bin/ci.sh) | 将三个已验证 JAR 封装为同一提交号的镜像。独立临时项目、空卷、随机密钥，检查两个环境的配置，短 JWT 和重复口令必须被拒 | [配置检查](bin/check-config.py)、[初始化脚本](mysql/init-server.sh)、Flyway 日志 |
 | [网关业务验收](bin/smoke.sh) | 查询 HGX204 和带插座的 001 座位，预约次日时段，重复请求返回 40901，他人查询返回 404，取消后再次预约。重建应用后核对取消历史 | 查看失败的 HTTP 路径和响应码。仅 CI 在临时库写入和销毁数据 |
 | [服务器验收](bin/stack.sh) | 核对提交号、M1 教室列表、管理入口 403、M2/M3 与登录路由 401。三个库均须有成功迁移，各账号只能看到自己的业务库 | 检查 nginx、容器状态及本库 Flyway 记录。401 只证明路由到达安全过滤器，登录和工单未贯通，接入鉴权时同步更新 |
 
-任一必需步骤失败即停止后续交付。只在部署开启时上传三个应用镜像、版本文件和白名单配置。按本次运行的制品 ID 下载，在执行器及服务器分别验证 SHA-256。发布按环境串行，目标机再用文件锁互斥。各服务沿用本库命名数据卷。验收成功才更新 `/opt/campus/<环境>/current`。Compose 原地更新可能短暂中断，失败不会自动撤销已执行的迁移或已替换的容器。
+任一必需步骤失败即停止后续交付。CI 单独保存前端静态制品，当前服务器发布包仍只交付后端。只在部署开启时上传三个应用镜像、版本文件和白名单配置。按本次运行的制品 ID 下载，在执行器及服务器分别验证 SHA-256。发布按环境串行，目标机再用文件锁互斥。各服务沿用本库命名数据卷。验收成功才更新 `/opt/campus/<环境>/current`。Compose 原地更新可能短暂中断，失败不会自动撤销已执行的迁移或已替换的容器。
 
 ## 首次接入服务器
 

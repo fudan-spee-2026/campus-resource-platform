@@ -6,7 +6,7 @@ target/
 *.original
 !.mvn/wrapper/maven-wrapper.jar
 
-# ---- 前端（选型待定，先占位）----
+# ---- 前端----
 node_modules/
 frontend/dist/
 *.tsbuildinfo

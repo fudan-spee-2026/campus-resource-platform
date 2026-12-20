@@ -9,9 +9,9 @@
 | `services/m2-classroom` | M2 整教室预约审批 + 用户/登录/RBAC（第二组） | 8082 | campus_m2 |
 | `services/m3-maintenance` | M3 物业报修工单 + 邮件通知/审计（第三组） | 8083 | campus_m3 |
 
-技术栈（锁定，[ADR-001](docs/decisions/ADR-001-spring-boot-3.5.16.md)）：Java 17 · Spring Boot 3.5.16 · MyBatis-Plus 3.5.16 · MySQL 8.4 LTS · Flyway · Spring Security + jjwt · springdoc 2.8.16。完整版本矩阵与开发规则见 [AGENTS.md](AGENTS.md)。
+技术栈（锁定，[ADR-001](docs/decisions/ADR-001-spring-boot-3.5.16.md)）：Java 17 · Spring Boot 3.5.16 · MyBatis-Plus 3.5.16 · MySQL 8.4 LTS · Flyway · Spring Security + jjwt · springdoc 2.8.16。详见[技术选型报告](docs/技术选型报告.md)和[开发流程](AGENTS.md)。
 
-前端选型**待定**（[ADR-002](docs/decisions/ADR-002-frontend-pending.md)），`frontend/` 暂不创建；服务器网关根路径暂时指向版本文件。
+[前端](frontend/README.md)采用 Vue 3、TypeScript 和 Vite（[ADR-011](docs/decisions/ADR-011-frontend.md)）。使用 Node 24 在 `frontend/` 中执行 `npm ci` 和 `npm run dev` 即可体验本地演示。仅联调 M1 使用 `npm run dev:m1`，三服务联调使用 `npm run dev:api`。生产构建输出到 `frontend/dist`。服务器网关根路径暂时指向版本文件。
 
 ## 快速开始
 
@@ -33,6 +33,7 @@ docker compose -f deploy/compose.local.yml up -d
 ## 目录导览
 
 ```
+frontend/          Web 客户端、开发代理和浏览器测试
 common/            公共库（响应/异常/JWT/契约/审计）
 services/          m1-reservation · m2-classroom · m3-maintenance
 deploy/            compose 编排 · MySQL 初始化 · nginx 配置
@@ -44,11 +45,11 @@ docs/              需求 · 架构 · API 契约 · ADR · 课程材料
 
 ## CI/CD
 
-- **分支/提交/PR 流程**：见 [AGENTS.md §5](AGENTS.md#5-git-工作流与需求追踪)（main 只接受 PR 合入 + Squash merge + 评审门禁）
-- **CI** 统一入口为 [ci.yml](.github/workflows/ci.yml)。分支提交、PR、版本标签及手动触发均执行 Maven 验证、镜像构建、临时 MySQL 初始化和网关业务验收。
+- 按[开发流程](AGENTS.md)从最新主干创建分支。PR 的「构建与测试」通过后即可 Squash 合入 main。
+- [CI](.github/workflows/ci.yml) 在分支提交、PR、版本标签及手动触发时执行前端构建和浏览器测试、Maven 验证、镜像构建、临时 MySQL 初始化及网关业务验收。
 - **测试环境** 由 main 通过 CI 后自动部署。**生产环境** 由主干历史中的 `vX.Y.Z` 标签发起，经人工审批后部署。回退优先重跑旧标签的部署作业。
 - 两项部署默认关闭，服务器接入、SSH 交付、密钥模板、验收和回退见 [CI/CD 接入说明](deploy/README.md)。
-- [main 分支保护记录](docs/evidence/main-protection-2026-12-20.png) 包含强制 PR、审批数、指定 CI 检查和管理员限制。
+- [main 分支保护设置](https://github.com/fudan-spee-2026/campus-resource-platform/settings/branches)要求通过 PR 和最新 CI 检查，管理员同样受限。
 
 ## 文档
 
