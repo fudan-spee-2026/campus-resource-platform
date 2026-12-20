@@ -1,21 +1,63 @@
-# 生产环境发布：tag（v*）触发 + GitHub Environments 人工审批（任务书：生产人工审批、可回滚）
-# 回滚方式：Actions 页选择上一个 tag 的成功 run → Re-run（或手工 checkout 旧 tag 重跑 compose）
-# TODO（接入生产服务器后启用）：self-hosted runner 打标签 prod，并删除 `if: false`
-name: Deploy Prod
+name: Deploy prod
 
 on:
-  push:
-    tags: [ 'v*' ]
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      artifact:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
-  deploy:
-    name: 生产发布（人工审批）
-    runs-on: [ self-hosted, prod ]
-    if: false   # TODO：生产服务器 runner 就绪后删除本行
-    environment: production   # 需在 Settings → Environments 配置 required reviewers 与密钥
+  policy:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PROD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: 检出代码（触发 tag 的版本）
-        uses: actions/checkout@v4
-      - name: 拉起全栈
-        run: docker compose -f deploy/compose.prod.yml up -d --build
+      - name: 验证正式标签、主干归属和人工审批规则
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          [[ $(gh api "$repo/commits/$GITHUB_REF_NAME" --jq .sha) == "$GITHUB_SHA" ]]
+          [[ $(gh api "$repo/compare/$GITHUB_SHA...main" --jq .status) =~ ^(ahead|identical)$ ]]
+          gh api "$repo/environments/production" |
+            jq -e 'any(.protection_rules[]; .type=="required_reviewers" and (.reviewers | length > 0))' >/dev/null ||
+            { echo "production 缺少可用的人工审批规则，阻止发布"; exit 1; }
+
+  deploy:
+    needs: policy
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: campus-prod
+    timeout-minutes: 20
+    steps:
+      - name: 取回本次 CI 制品
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ inputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/bundle
+      - name: 验证摘要并部署
+        working-directory: ${{ runner.temp }}/bundle
+        env:
+          DIGEST: ${{ inputs.digest }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ $DIGEST =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  campus.tgz" | sha256sum -c -
+          tar -xzf campus.tgz deploy/bin/deliver.sh
+          bash deploy/bin/deliver.sh prod
