@@ -79,6 +79,20 @@ campus-resource-platform/
 │           │       └── db/migration/
 │           └── test/java/
 │
+├── frontend/                       # Vue 3 + TypeScript + Vite，见 ADR-011
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── vite.config.ts              # 开发代理
+│   ├── tests/                      # Playwright 浏览器验收
+│   └── src/
+│       ├── main.ts                 # 入口及路由
+│       ├── App.vue                 # 导航、登录与身份切换
+│       ├── model.ts                # 页面模型及时间规则
+│       ├── style.css
+│       ├── api/                    # 网关适配器与开发演示数据
+│       ├── components/             # 共用组件与管理面板
+│       └── pages/                  # 选座、预约、申请、工单、管理
+│
 ├── deploy/                         # 部署相关
 │   ├── compose.local.yml           # 本地 MySQL 等依赖
 │   ├── README.md                   # CI/CD 接入与回退
@@ -101,7 +115,7 @@ campus-resource-platform/
 │
 └── .github/
     └── workflows/
-        ├── ci.yml                  # 验证、整栈验收与部署入口
+        ├── ci.yml                  # 前后端验证、整栈验收与部署入口
         ├── deploy-test.yml         # 测试环境部署
         └── deploy-prod.yml         # 生产环境发布
 ```

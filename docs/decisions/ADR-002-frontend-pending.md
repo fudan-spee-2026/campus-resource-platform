@@ -1,6 +1,6 @@
 # ADR-002：前端架构——待定
 
-- 状态：**待决策（D2）**（2026-10-18 曾按 docs/structure.md 落定 React，同日经用户决策撤销，前端架构回到待定；React 骨架已从 frontend/ 移除）
+- 状态：**被覆盖**，见 [ADR-011](ADR-011-frontend.md)。以下保留 D2 原始记录。（2026-10-18 曾按 docs/structure.md 落定 React，同日经用户决策撤销，前端架构回到待定；React 骨架已从 frontend/ 移除）
 - 决策人：项目组
 
 ## 待决内容
