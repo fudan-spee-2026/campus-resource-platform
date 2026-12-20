@@ -34,6 +34,18 @@ jobs:
           docker info >/dev/null
           docker compose version
           shellcheck deploy/bin/*.sh deploy/mysql/init-server.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 前端类型检查、生产构建与浏览器测试
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
       - name: Maven 全模块验证（真实 MySQL）
         run: ./mvnw -B -ntp verify
       - name: 打包应用镜像、从空库启动、执行网关和持久化验收
@@ -41,6 +53,13 @@ jobs:
         env:
           PACKAGE_RELEASE: ${{ github.event_name != 'pull_request' && ((github.ref == 'refs/heads/main' && vars.DEPLOY_TEST_ENABLED == 'true') || (startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PROD_ENABLED == 'true')) }}
         run: bash deploy/bin/ci.sh
+      - name: 保存前端静态制品
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: frontend-${{ github.sha }}
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 7
       - name: 保存已验证的应用镜像和部署配置
         id: bundle
         if: steps.stack.outputs.digest != ''
@@ -55,7 +74,7 @@ jobs:
         env:
           ARTIFACT: ${{ steps.bundle.outputs.artifact-id }}
         run: |
-          echo "CI 通过 · $GITHUB_SHA · 三服务与临时 MySQL 验收完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "CI 通过 · $GITHUB_SHA · 前端浏览器测试、三服务与临时 MySQL 验收完成" >> "$GITHUB_STEP_SUMMARY"
           if [[ -z $ARTIFACT ]]; then echo "本次仅验证，未部署。" >> "$GITHUB_STEP_SUMMARY"; fi
 
   test:
