@@ -81,9 +81,10 @@ PR 标题同提交格式，描述必须包含三项：
 
 ### 5.4 发布与回滚
 
-- 测试环境：合入 `main` 即自动部署（`.github/workflows/deploy-test.yml`）。
-- 生产环境：在 `main` 上打 tag `vX.Y.Z`（语义化：X=破坏性变更 / Y=新功能 / Z=修复）→ 人工审批后部署（`.github/workflows/deploy-prod.yml`）。
-- 回滚：Actions 中重跑上一个 tag 的 deploy-prod workflow。
+- 测试环境：启用 `DEPLOY_TEST_ENABLED` 后，合入 `main` 通过 CI 即调用 `deploy-test.yml`。
+- 生产环境：启用 `DEPLOY_PROD_ENABLED` 后，在 `main` 上打 tag `vX.Y.Z`（语义化：X=破坏性变更 / Y=新功能 / Z=修复）→ 人工审批后部署（`.github/workflows/deploy-prod.yml`）。
+- 回滚：确认数据库兼容后，在上一个成功 tag 的 CI 运行中重跑生产部署作业并重新审批。
+- 统一入口为 `.github/workflows/ci.yml`。公开仓库使用 GitHub 托管执行器，部署凭据按环境隔离。服务器接入和验收见 [交付说明](deploy/README.md)。
 - **部署窗口**：组内约定集中部署/联调窗口（默认每晚 22:00 后，或群内提前通报），避免某模块正在部署时其他模块的集成测试误报失败（任务书要求）。
 
 ### 5.5 仓库保护（管理员一次性配置，配置后截图存档到 docs/）

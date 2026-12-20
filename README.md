@@ -11,7 +11,7 @@
 
 技术栈（锁定，[ADR-001](docs/decisions/ADR-001-spring-boot-3.5.16.md)）：Java 17 · Spring Boot 3.5.16 · MyBatis-Plus 3.5.16 · MySQL 8.4 LTS · Flyway · Spring Security + jjwt · springdoc 2.8.16。完整版本矩阵与开发规则见 [AGENTS.md](AGENTS.md)。
 
-前端选型**待定**（[ADR-002](docs/decisions/ADR-002-frontend-pending.md)），`frontend/` 暂不创建；nginx 已按 `frontend/dist` 静态托管预留。
+前端选型**待定**（[ADR-002](docs/decisions/ADR-002-frontend-pending.md)），`frontend/` 暂不创建；服务器网关根路径暂时指向版本文件。
 
 ## 快速开始
 
@@ -28,7 +28,7 @@ docker compose -f deploy/compose.local.yml up -d
 
 - API 文档：`http://localhost:808x/swagger-ui.html`（M1=8081 / M2=8082 / M3=8083）
 - MailPit 收件箱：`http://localhost:8025`
-- 全栈编排（测试/生产）：`deploy/compose.test.yml` / `deploy/compose.prod.yml`
+- 测试与生产使用 CI 验收后的发布包，配置及启用步骤见 [交付说明](deploy/README.md)
 
 ## 目录导览
 
@@ -45,9 +45,10 @@ docs/              需求 · 架构 · API 契约 · ADR · 课程材料
 ## CI/CD
 
 - **分支/提交/PR 流程**：见 [AGENTS.md §5](AGENTS.md#5-git-工作流与需求追踪)（main 只接受 PR 合入 + Squash merge + 评审门禁）
-- **CI**（PR / main push）：`./mvnw verify`，测试不过禁止合并（branch protection）
-- **测试环境**：main push 自动部署（`deploy-test.yml`，runner 接入后启用）
-- **生产环境**：`v*` tag + 人工审批（`deploy-prod.yml`）；回滚 = 重跑旧 tag 的 workflow
+- **CI** 统一入口为 [ci.yml](.github/workflows/ci.yml)。分支提交、PR、版本标签及手动触发均执行 Maven 验证、镜像构建、临时 MySQL 初始化和网关业务验收。
+- **测试环境** 由 main 通过 CI 后自动部署。**生产环境** 由主干历史中的 `vX.Y.Z` 标签发起，经人工审批后部署。回退优先重跑旧标签的部署作业。
+- 两项部署默认关闭，服务器接入、SSH 交付、密钥模板、验收和回退见 [CI/CD 接入说明](deploy/README.md)。
+- [main 分支保护记录](docs/evidence/main-protection-2026-12-20.png) 包含强制 PR、审批数、指定 CI 检查和管理员限制。
 
 ## 文档
 

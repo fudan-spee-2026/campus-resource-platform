@@ -79,23 +79,21 @@ campus-resource-platform/
 │           │       └── db/migration/
 │           └── test/java/
 │
-├── frontend/                       # React 前端
-│   ├── package.json
-│   └── src/
-│       ├── api/
-│       ├── components/
-│       ├── pages/
-│       └── router/
-│
 ├── deploy/                         # 部署相关
 │   ├── compose.local.yml           # 本地 MySQL 等依赖
+│   ├── README.md                   # CI/CD 接入与回退
+│   ├── bin/                        # 打包、验收、安装
+│   ├── Dockerfile.runtime          # 封装已验证的 JAR
+│   ├── server.env.example          # 服务器空白配置
+│   ├── compose.services.yml        # 测试与生产共用服务定义
 │   ├── compose.test.yml            # 测试环境
 │   ├── compose.prod.yml            # 生产环境
-│   ├── mysql/init/                 # 初始化数据库
+│   ├── mysql/                      # init/ 用于本地，init-server.sh 用于服务器
 │   └── nginx/
 │       └── nginx.conf
 │
 ├── docs/                           # 软件工程文档
+│   ├── evidence/                  # 仓库保护等验收记录
 │   ├── requirements/               # 需求分析
 │   ├── architecture/               # 架构设计
 │   ├── api/                        # 跨模块接口契约
@@ -103,7 +101,7 @@ campus-resource-platform/
 │
 └── .github/
     └── workflows/
-        ├── ci.yml                  # 构建与测试
+        ├── ci.yml                  # 验证、整栈验收与部署入口
         ├── deploy-test.yml         # 测试环境部署
         └── deploy-prod.yml         # 生产环境发布
 ```
