@@ -43,7 +43,7 @@ main 禁止直接推送、强推和删除。管理员同样受保护。PR 与主
 | [网关业务验收](bin/smoke.sh) | 查询 HGX204 和带插座的 001 座位，预约次日时段，重复请求返回 40901，他人查询返回 404，取消后再次预约。[邮件验收](../services/tests/mail_flow.py)检查 Mailpit 内预约、审批和工单通知。重建应用后核对取消历史 | 查看失败的 HTTP 路径和响应码。仅 CI 在临时库写入和销毁数据 |
 | [服务器验收](bin/stack.sh) | 核对提交号、M1 教室列表、匿名管理入口 401、内部写回入口 403、M2/M3 与登录路由 401。三个库均须有成功迁移，各账号只能看到自己的业务库 | 检查 nginx、容器状态及本库 Flyway 记录。401 只验证未授权访问，CI 的临时库另验登录和跨服务流程 |
 
-任一必需步骤失败即停止后续交付。CI 额外保留可单独下载的前端制品。开启部署后，完整发布包包含 `deploy/web/`、版本文件、白名单配置和 `images.tar`，覆盖三个应用镜像与 CI 已验收的 MySQL、nginx 和测试专用 MailPit。签发作业绑定运行、环境、制品 ID 和 SHA-256，服务器核验签名和摘要。发布按环境串行，目标机再用文件锁互斥。各服务沿用本库命名数据卷。验收成功才更新 `/opt/campus/<环境>/current`。Compose 原地更新可能短暂中断，失败不会自动撤销已执行的迁移或已替换的容器。
+任一必需步骤失败即停止后续交付。CI 额外保留可单独下载的前端制品。开启部署后，完整发布包包含 `deploy/web/`、版本文件、白名单配置和 `images.tar`，覆盖三个应用镜像与 CI 已验收的 MySQL、nginx 和两环境分别运行的 Mailpit。签发作业绑定运行、环境、制品 ID 和 SHA-256，服务器核验签名和摘要。发布按环境串行，目标机再用文件锁互斥。各服务沿用本库命名数据卷。验收成功才更新 `/opt/campus/<环境>/current`。Compose 原地更新可能短暂中断，失败不会自动撤销已执行的迁移或已替换的容器。
 
 ## 首次接入服务器
 
@@ -52,9 +52,9 @@ main 禁止直接推送、强推和删除。管理员同样受保护。PR 与主
 | GitHub Environment | test，仅允许 main 分支 | production，仅允许正式标签，设置 Required reviewers 并禁止绕过 |
 | 目标机环境文件 | `/etc/campus/test.env` | `/etc/campus/prod.env` |
 | 部署账号可写目录 | `/opt/campus/test` | `/opt/campus/prod` |
-| SMTP | 内部 MailPit | 提供真实 SMTP 参数 |
+| SMTP | 内部 MailPit | 独立 smtp-sandbox，仅内部使用 |
 
-1. 测试和生产分别使用独立 Linux x86_64 主机、部署账号和密钥。安装 Docker Engine、支持 `up --wait` 的 Compose、Bash、Python 3、jq、curl、flock、GNU coreutils 和 tar。部署账号需有 Docker 权限。目标机从包内加载镜像，Compose 使用 `--pull never`。无需访问 Docker Hub 或安装 Maven、Node。
+1. 课程环境按 [ADR-015](../docs/decisions/ADR-015-production-rollback.md) 共用一台 Linux x86_64 主机。两个项目各自使用独立的签名密钥、数据库、JWT 和网络。安装 Docker Engine、支持 `up --wait` 的 Compose、Bash、Python 3、jq、curl、flock、GNU coreutils 和 tar。部署账号需有 Docker 权限。目标机从包内加载镜像，Compose 使用 `--pull never`。无需访问 Docker Hub 或安装 Maven、Node。
 2. 在 GitHub Environments 中限制部署分支和正式标签。每个环境单独生成 Ed25519 签名密钥，将私钥写入该环境的 RELEASE_SIGNING_KEY，公钥由运维独立核对并安装。签发私钥不作 SSH 登录使用。服务器仅需出站 HTTPS。
 3. 按 [空白模板](server.env.example) 在目标机仓库外创建环境文件，部署账号可读，权限 600 或 400。五个随机值各自单独执行一次 `openssl rand -hex 32`，保留原值供以后部署。禁止提交环境文件、展开后的 Compose 配置或真实凭据。初始化脚本仅在空卷执行。已有旧共享账号的卷需先备份并安排账号迁移，修改配置文件不会重设已有口令。
 4. 在 **Settings → Secrets and variables → Actions → Variables** 只打开测试开关，在 CI 选择 main 执行 Run workflow 或等待合入。部署会拒绝过期的 main 构建。按[运维清单](pull/README.md)启用服务器拉取，检查三个 Flyway 版本和网关，再发布一次确认历史保留。
@@ -68,9 +68,11 @@ nginx 只监听服务器回环地址。使用已授权的个人 SSH 账号建立
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18080:127.0.0.1:80 campus
 ```
 
-在浏览器打开 [首页](http://127.0.0.1:18080/)，直接刷新 [我的预约](http://127.0.0.1:18080/bookings) 应加载同一版本页面。核对 [提交号](http://127.0.0.1:18080/revision.txt) 和 [M1 教室列表](http://127.0.0.1:18080/api/m1/rooms)。仅用测试账号，首次管理员按[后端说明](../docs/backend.md)单独初始化。M1 管理入口仍受网关限制。
+在浏览器打开 [首页](http://127.0.0.1:18080/)，直接刷新 [我的预约](http://127.0.0.1:18080/bookings) 应加载同一版本页面。核对 [提交号](http://127.0.0.1:18080/revision.txt) 和 [M1 教室列表](http://127.0.0.1:18080/api/m1/rooms)。仅用测试账号，首次管理员按[后端说明](../docs/backend.md)单独初始化。管理入口由各服务校验具体权限，内部接口继续由网关拦截。
 
 ## 查版本与回退
+
+生产环境的安装、审批、回退、备份验证与版本核对见[生产手册](production.md)。
 
 在测试机上核对上次验收版本、实际镜像和网关，三者不一致时排查中断的发布。
 
@@ -83,4 +85,4 @@ curl -fsS http://127.0.0.1/revision.txt
 curl -fsS http://127.0.0.1/api/m1/rooms | jq -e '.code == 0'
 ```
 
-按部署窗口操作，或提前通报。确认旧程序兼容当前数据库后，在上一个成功正式标签的 CI 运行中仅重跑“签发服务器拉取清单”作业，再由 production 审批人确认。新清单指向原制品，生产端只接受更新的授权，不直接重放旧清单。测试制品保留 2 天，生产 30 天，受仓库配额和保留策略限制。制品过期后重新触发旧标签会重新构建，需重新验收。迁移不兼容时停止写入并评审恢复或前向修复方案。禁止删除服务器数据卷来回退。
+按部署窗口操作，或提前通报。确认旧程序兼容当前数据库后，在上一个成功正式标签的 CI 运行中仅重跑“签发服务器拉取清单”作业，再由 production 审批人确认。新清单指向原制品，生产端只接受更新的授权，不直接重放旧清单。测试制品保留 2 天，生产 30 天，受仓库配额和保留策略限制。制品过期后不得重建旧标签代替回退。应以新版本完成前向修复。迁移不兼容时停止写入并评审恢复或前向修复方案。禁止删除服务器数据卷来回退。

@@ -139,6 +139,39 @@ def unpack(path, doc):
     require((path.parent / "deploy/revision.txt").read_text().strip() == doc["sha"], "提交号不符")
 
 
+def prod_guard(root, doc, manifest):
+    """Only promote newer tags or return to a known, schema-identical artifact."""
+    require(set(manifest) == {"m1", "m2", "m3"} and all(
+        isinstance(files, dict) and files and all(
+            re.fullmatch(r"[a-f0-9]{64}", digest) for digest in files.values())
+        for files in manifest.values()), "生产制品迁移清单缺失或无效")
+    doc["migrations"] = manifest
+    receipt = root / "last.json"
+    history = root / "history"
+    if not receipt.exists():
+        require(not any(history.glob("*.json")), "生产历史存在但成功记录缺失")
+        return
+    last = json.loads(receipt.read_text())
+    require(last.get("migrations") and last.get("stage") == "prod", "缺少上次生产迁移基线")
+    latest_record = history / f"{last['stamp'][1]}.json"
+    require(latest_record.is_file() and json.loads(latest_record.read_text()) == last,
+            "生产发布历史与当前记录不一致")
+    prior = [json.loads(p.read_text()) for p in history.glob("*.json")]
+    known = [r for r in prior if r["ref"] == doc["ref"]]
+    if known:
+        require(all(r[key] == doc[key] for r in known
+                    for key in ("run", "sha", "artifact", "digest", "migrations")), "必须重新审批原制品")
+        require(last["migrations"] == manifest, "迁移不同，阻止自动回退或恢复")
+    else:
+        def version(ref):
+            return tuple(map(int, ref.split("/")[-1][1:].split(".")))
+        require(version(doc["ref"]) > max(version(r["ref"]) for r in prior),
+                "较早版本未成功安装，不能用作回退目标")
+        for module, files in last["migrations"].items():
+            require(all(manifest[module].get(name) == digest for name, digest in files.items()
+                        if name.startswith("V")), "历史版本化迁移缺失或已改变")
+
+
 def pull(gh, stage, signers, root, check):
     receipt = root / "last.json"
     pending = root / "installing.json"
@@ -169,17 +202,39 @@ def pull(gh, stage, signers, root, check):
                 and re.fullmatch(f"campus-{run['id']}-[0-9]+", bundle["name"]), "制品来源不符")
         print("拉取", stage, doc["sha"], "制品", doc["artifact"], flush=True)
         archive = work / "bundle.zip"
-        gh.download(bundle, archive, 4 * 1024**3)
+        # Re-approvals still require current GitHub provenance, signature and both digests.
+        cache = root / (doc["artifact"] + ".zip")
+        keep = stage == "prod" and not check
+        if keep and cache.is_file():
+            digest = hashlib.sha256()
+            with cache.open("rb") as source:
+                while chunk := source.read(1024 * 1024):
+                    digest.update(chunk)
+            require("sha256:" + digest.hexdigest() == bundle["digest"], "缓存 ZIP 摘要不符")
+            os.link(cache, archive)
+        else:
+            gh.download(bundle, archive, 4 * 1024**3)
+            if keep:
+                os.link(archive, cache)
         unpack(archive, doc)
         latest = candidate(gh, stage)
         require(latest and latest[0]["id"] == item["id"] and latest[1]["run_attempt"] == run["run_attempt"],
                 "下载期间发布状态已变更")
+        if stage == "prod":
+            metadata = work / "deploy/migrations.json"
+            require(metadata.is_file(), "缺少迁移清单，禁止安装旧格式生产包")
+            prod_guard(root, doc, json.loads(metadata.read_text()))
         if check:
             print("签名、来源、摘要和版本验证通过，未安装")
             return
         pending.write_text(json.dumps(dict(stamp=stamp, **doc)) + "\n")
         subprocess.run(["bash", "deploy/bin/install.sh", stage], cwd=work, check=True,
                        env={"PATH": "/usr/bin:/bin", "HOME": str(work), "GITHUB_SHA": doc["sha"]})
+        if stage == "prod":
+            history = root / "history"
+            history.mkdir(mode=0o700, exist_ok=True)
+            with (history / f"{stamp[1]}.json").open("x") as record:
+                record.write(pending.read_text())
         pending.replace(receipt)
         print("已验收", stage, doc["sha"])
 

@@ -125,3 +125,7 @@ campus-resource-platform/
 ## 公共目录与身份（ADR-013）
 
 公共层 D 的教室模型与服务间调用位于 common，目录由 M2 独占写入。M1 维护只读投影、座位与占用，M3 读取目录。M2 持有账号、授权和整室申请，M3 承接通知和维修。详见 [ADR-013](decisions/ADR-013-shared-directory.md)。
+
+## 生产发布和回退（ADR-015）
+
+`deploy/production.md` 记录课程生产操作。CI 从三个 JAR 提取 `deploy/migrations.json`。拉取程序在主机上保留授权记录和回退缓存，运行数据不入库。

@@ -4,12 +4,13 @@ from pathlib import Path
 import re
 import sys
 
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 80
 web = Path(__file__).resolve().parents[1] / "web"
 index = web / "index.html"
 
 
 def check(path, file=None):
-    conn = HTTPConnection("127.0.0.1", timeout=8)
+    conn = HTTPConnection("127.0.0.1", port, timeout=8)
     try:
         conn.request("GET", path)
         response = conn.getresponse()

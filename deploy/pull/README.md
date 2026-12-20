@@ -1,6 +1,6 @@
 # 运维交接清单 · 服务器主动拉取
 
-适用 Ubuntu 24.04 x86_64。测试用 `test`，生产用 `prod`，两套主机、数据、凭据和公钥隔离。当前只接测试。定时器约每两分钟查询一次，下载和安装期间不会再启动同一服务。
+适用 Ubuntu 24.04 x86_64。测试用 `test`，生产用 `prod`，同一课程主机，环境独立，只有仓库只读下载凭据共用。定时器约每两分钟查询一次，下载和安装期间不会再启动同一服务。
 
 ## 1. 准备与分工
 
@@ -56,4 +56,4 @@ systemctl list-timers campus-pull@test.timer
 
 ## 4. 生产独立启用与回滚
 
-生产是独立授权事项。先配置受保护正式标签、production 环境人工审批和独立签名密钥，公钥文件为 `/etc/campus/prod.signers`，每行格式为 `campus-prod ssh-ed25519 <公钥内容>`。生产主机按上述步骤单独配置 prod 实例、prod.env、prod.github-token、生产 SMTP、数据库备份及监控。不得复制 test 私钥、公钥或数据。按[生产流程](../README.md#查版本与回退)执行发布或回滚。
+生产是独立授权事项。先配置受保护正式标签、production 环境人工审批和独立签名密钥，公钥文件为 `/etc/campus/prod.signers`，每行格式为 `campus-prod ssh-ed25519 <公钥内容>`。课程主机按[生产手册](../production.md)单独配置 prod 实例、prod.env、只读凭据引用、邮件沙箱、数据库备份及监控。不得复制 test 私钥、公钥或数据。按[生产流程](../README.md#查版本与回退)执行发布或回滚。

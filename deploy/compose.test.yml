@@ -6,6 +6,7 @@ services:
       - campus-test-mysql-data:/var/lib/mysql
   nginx:
     extends: {file: compose.services.yml, service: nginx}
+    ports: ["127.0.0.1:80:80"]
   m1:
     extends: {file: compose.services.yml, service: m1}
   m2:

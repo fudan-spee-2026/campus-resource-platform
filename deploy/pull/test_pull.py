@@ -47,11 +47,15 @@ class Fixture(pull.GitHub):
         return dict(id=number, name=name, created_at="2026-12-20T01:02:03Z", expired=False,
                     digest="sha256:" + hashlib.sha256(zip_path.read_bytes()).hexdigest(),
                     size_in_bytes=zip_path.stat().st_size,
-                    workflow_run=dict(id=42, head_sha="a" * 40, head_branch=self.run["head_branch"],
+                    workflow_run=dict(id=self.run["id"], head_sha=self.run["head_sha"], head_branch=self.run["head_branch"],
                                       repository_id=7, head_repository_id=7))
 
     def bundle(self, extra=None):
         files = {"deploy/revision.txt": b"a" * 40, "deploy/bin/install.sh": b'echo "$1 $GITHUB_SHA" > ../installed'}
+        if self.stage == "prod":
+            files["deploy/migrations.json"] = json.dumps({
+                module: {"V1__initial.sql": "b" * 64} for module in ("m1", "m2", "m3")
+            }).encode()
         files.update(extra or {})
         out = io.BytesIO()
         with tarfile.open(fileobj=out, mode="w:gz") as tar:
@@ -60,15 +64,17 @@ class Fixture(pull.GitHub):
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
         self.doc["digest"] = hashlib.sha256(out.getvalue()).hexdigest()
-        self.data["actions/artifacts/51"] = self.artifact("campus-42-1", 51, {"campus.tgz": out.getvalue()})
+        artifact = self.doc["artifact"]
+        self.data[f"actions/artifacts/{artifact}"] = self.artifact(
+            f"campus-{self.run['id']}-1", int(artifact), {"campus.tgz": out.getvalue()})
 
-    def sign(self, tamper=False):
+    def sign(self, tamper=False, number=52):
         body = json.dumps(self.doc).encode()
         signature = subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", self.key,
                                     "-n", "campus-" + self.stage], input=body, stdout=subprocess.PIPE,
                                    check=True).stdout
         name = "campus-ready-" + self.stage
-        self.notice = self.artifact(name, 52, {"release.json": body + b" " * int(tamper),
+        self.notice = self.artifact(name, number, {"release.json": body + b" " * int(tamper),
                                                 "release.json.sig": signature})
         self.data[f"actions/artifacts?name={name}&per_page=100"] = dict(artifacts=[self.notice])
 

@@ -14,6 +14,7 @@ cp deploy/nginx/nginx.conf "$work/deploy/nginx/"
 cp frontend/dist/{index.html,mark.svg} "$work/deploy/web/"
 cp frontend/dist/assets/*.{js,css} "$work/deploy/web/assets/"
 echo "$RELEASE_SHA" > "$work/deploy/revision.txt"
+python3 deploy/bin/migration-manifest.py > "$work/deploy/migrations.json"
 for key in MYSQL_ROOT_PASSWORD M1_DB_PASSWORD M2_DB_PASSWORD M3_DB_PASSWORD JWT_SHARED_SECRET; do
     value=$(openssl rand -hex 32)
     echo "::add-mask::$value"
@@ -22,6 +23,8 @@ done
 stack="$work/deploy/bin/stack.sh"
 MAIL_HOST=unused.invalid MAIL_USERNAME=unused MAIL_PASSWORD="$(openssl rand -hex 32)" bash "$stack" prod /dev/null check
 bash "$stack" test /dev/null check
+COMPOSE_PROFILES=sandbox MAIL_HOST=smtp-sandbox MAIL_PORT=1025 bash "$stack" prod /dev/null check
+if MAIL_HOST=unused.invalid bash "$stack" prod /dev/null check 2>/dev/null; then exit 1; fi
 if JWT_SHARED_SECRET=short bash "$stack" test /dev/null check 2>/dev/null; then exit 1; fi
 if M2_DB_PASSWORD=$M1_DB_PASSWORD bash "$stack" test /dev/null check 2>/dev/null; then exit 1; fi
 
@@ -65,14 +68,23 @@ bash "$stack" test /dev/null apply
 token=$(python3 -c 'from services.tests.backend_flow import login; print(login("ci-a"))')
 curl -fsS --max-time 10 -H "Authorization: Bearer $token" http://127.0.0.1/api/m1/reservations |
     jq -e '.code == 0 and (.data | length == 1) and .data[0].status == 3' >/dev/null
-# 每次 CI 都核对交付镜像，生产包不包含测试专用的邮件服务。
-services=(m1 m2 m3 mysql nginx)
-if [[ $GITHUB_REF != refs/tags/* ]]; then services+=(mailpit); fi
+# 课程生产使用独立的 Mailpit 实例，随同一镜像制品离线交付。
+services=(m1 m2 m3 mysql nginx mailpit)
 compose config --images "${services[@]}" > "$work/images.txt"
 mapfile -t images < "$work/images.txt"
 (( ${#images[@]} == ${#services[@]} ))
 docker image inspect "${images[@]}" >/dev/null
 if [[ ${PACKAGE_RELEASE:-false} == true ]]; then
+    if [[ $GITHUB_REF == refs/tags/* ]]; then
+        # 导出验收过的相同镜像 ID，用独立名称防止回退覆盖同机测试标签。
+        images=()
+        for service in "${services[@]}"; do
+            source_image=$(compose config --format json | jq -er --arg name "$service" '.services[$name].image')
+            target="campus/prod/$service:$RELEASE_SHA"
+            docker tag "$source_image" "$target"
+            images+=("$target")
+        done
+    fi
     docker save -o "$work/images.tar" "${images[@]}"
     tar -C "$work" -czf "$RUNNER_TEMP/campus.tgz" deploy images.tar
     digest=$(sha256sum "$RUNNER_TEMP/campus.tgz" | cut -d' ' -f1)
