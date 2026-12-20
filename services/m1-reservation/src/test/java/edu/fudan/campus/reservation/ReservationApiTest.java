@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  */
 class ReservationApiTest extends M1ApiTestBase {
 
-    private final String tomorrow = LocalDate.now().plusDays(1).toString();
+    private final String tomorrow = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString();
 
     private long seat() {
         long room = createRoom("RB-" + System.nanoTime(), "08:00:00", "22:00:00");
@@ -78,7 +78,7 @@ class ReservationApiTest extends M1ApiTestBase {
         long seatId = seat();
         assertEquals(400, book("stu-1", seatId, tomorrow, 12, 12).getStatusCode().value());
         assertEquals(400, book("stu-1", seatId, tomorrow, 14, 12).getStatusCode().value());
-        String yesterday = LocalDate.now().minusDays(1).toString();
+        String yesterday = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(1).toString();
         assertEquals(400, book("stu-1", seatId, yesterday, 10, 11).getStatusCode().value());
     }
 
@@ -115,7 +115,7 @@ class ReservationApiTest extends M1ApiTestBase {
         long seatId = seat();
         long origin = book("stu-1", seatId, tomorrow, 10, 12).getBody().get("data").get("id").asLong();
 
-        String dayAfter = LocalDate.now().plusDays(2).toString();
+        String dayAfter = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(2).toString();
         ResponseEntity<JsonNode> repeat = post("/reservations/" + origin + "/repeat", "stu-1",
                 "{\"date\":\"" + dayAfter + "\"}");
         assertEquals(201, repeat.getStatusCode().value());

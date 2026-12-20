@@ -16,7 +16,7 @@ class StatsApiTest extends M1ApiTestBase {
     @Test
     @DisplayName("预约统计计数准确")
     void bookingStats_countsAccurate() {
-        String tomorrow = LocalDate.now().plusDays(1).toString();
+        String tomorrow = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString();
         long room = createRoom("ST-1", "00:00:00", "23:00:00");
         long s1 = addSeat(room, "S1", false);
         long s2 = addSeat(room, "S2", false);
@@ -28,8 +28,8 @@ class StatsApiTest extends M1ApiTestBase {
         long cancelId = book("stu-2", s2, tomorrow, 15, 16).getBody().get("data").get("id").asLong();
         delete("/reservations/" + cancelId, "stu-2");
 
-        String from = LocalDate.now().toString();
-        String to = LocalDate.now().plusDays(2).toString();
+        String from = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString();
+        String to = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(2).toString();
         JsonNode stats = get("/stats/bookings?dateFrom=" + from + "&dateTo=" + to, "admin-1")
                 .getBody().get("data");
 
@@ -43,7 +43,7 @@ class StatsApiTest extends M1ApiTestBase {
     @Test
     @DisplayName("座位利用统计口径正确")
     void seatUtilization_measuresCorrectly() {
-        String tomorrow = LocalDate.now().plusDays(1).toString();
+        String tomorrow = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(1).toString();
         long room = createRoom("ST-2", "00:00:00", "23:00:00");
         long s1 = addSeat(room, "S1", false);
         addSeat(room, "S2", false);
@@ -51,8 +51,8 @@ class StatsApiTest extends M1ApiTestBase {
         book("stu-1", s1, tomorrow, 9, 11); // 2 小时格
         book("stu-1", s1, tomorrow, 14, 15); // 1 小时格
 
-        String from = LocalDate.now().toString();
-        String to = LocalDate.now().plusDays(2).toString();
+        String from = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString();
+        String to = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(2).toString();
         JsonNode util = get("/stats/seats/utilization?dateFrom=" + from + "&dateTo=" + to, "admin-1")
                 .getBody().get("data");
 

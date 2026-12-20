@@ -1,0 +1,121 @@
+package edu.fudan.campus.reservation;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import edu.fudan.campus.reservation.service.BookingJobs;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.*;
+import java.time.*;
+import java.util.concurrent.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class BookingLifecycleTest extends M1ApiTestBase {
+    @Autowired BookingJobs jobs;
+    private final LocalDate day = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(2);
+
+    @Test
+    void remindersTimeoutReleaseAndStatsAreIdempotent() {
+        long room = createRoom("A", "08:00", "22:00");
+        long seat = addSeat(room, "1", true);
+        long other = createRoom("B", "08:00", "22:00");
+        assertEquals(201,book("101",seat,day.toString(),9,11).getStatusCode().value());
+        var start = day.atTime(9,0);
+        jobs.scanAt(start.minusMinutes(16));
+        assertEquals(0, count("notification_outbox"));
+        for (var minute : new int[]{-15,-15,9,10,10,14}) jobs.scanAt(start.plusMinutes(minute));
+        assertEquals(2,count("notification_outbox"));
+        assertEquals(2,count("seat_occupation"));
+        jobs.scanAt(start.plusMinutes(15));
+        jobs.scanAt(start.plusMinutes(16));
+        assertEquals(3,count("notification_outbox"));
+        assertEquals(0,count("seat_occupation"));
+        assertEquals(1,count("violation"));
+        assertEquals("NOSHOW",jdbc.queryForObject("SELECT cancel_reason FROM booking", String.class));
+        String query = "?dateFrom="+day+"&dateTo="+day+"&roomId=";
+        assertEquals(0,get("/stats/bookings"+query+other,"admin").getBody().at("/data/violations").asInt(-1));
+        assertEquals(1,get("/stats/bookings"+query+room,"admin").getBody().at("/data/violations").asInt(-1));
+        assertEquals(14,get("/stats/seats/utilization"+query+room,"admin").getBody().at("/data/capacityHours").asInt());
+    }
+
+    @Test
+    void departmentAndTimeFiltersMatchReservationRules() {
+        long id = createRoom("课程楼", "08:00", "22:00");
+        long seat = addSeat(id,"01",true);
+        patch("/admin/rooms/"+id,"admin","{\"department\":\"SPEE\"}");
+        assertEquals(1,get("/rooms?department=SPEE&building=TB","101").getBody().path("data").size());
+        assertEquals(0,get("/rooms?building=OTHER","101").getBody().path("data").size());
+        assertEquals(400,book("101",seat,day.minusDays(2).toString(),0,1).getStatusCode().value());
+        assertEquals(201,book("101",seat,day.toString(),9,10).getStatusCode().value());
+        String path = "/rooms/"+id+"/seats?hasPower=true&date="+day;
+        assertEquals(0,get(path+"&startHour=9&endHour=10","101").getBody().path("data").size());
+        assertEquals(1,get(path+"&startHour=10&endHour=11","101").getBody().path("data").size());
+        patch("/admin/rooms/"+id,"admin","{\"department\":\"CS\"}");
+        assertEquals(403,book("101",seat,day.toString(),10,11).getStatusCode().value());
+        assertEquals(403,get(path+"&startHour=10&endHour=11","101").getStatusCode().value());
+    }
+
+    @Test
+    void projectionFailureDoesNotAdmitNewBooking() {
+        long room = createRoom("D","08:00","22:00");
+        long seat = addSeat(room,"1",true);
+        org.mockito.Mockito.doThrow(new org.springframework.web.client.RestClientException("unavailable"))
+                .when(directory).load(org.mockito.ArgumentMatchers.any());
+        assertEquals(503,book("101",seat,day.toString(),9,10).getStatusCode().value());
+        assertEquals(0,count("booking"));
+    }
+
+    private int count(String table) { return jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Integer.class); }
+
+    @Test
+    void headerCannotImpersonateAdminAndWrongServiceCannotWrite() {
+        var headers = new HttpHeaders();
+        headers.set("X-User-Id","admin");
+        assertEquals(401,rest.exchange("/admin/rooms",HttpMethod.GET,new HttpEntity<>(headers),JsonNode.class)
+                .getStatusCode().value());
+        assertEquals(403,get("/admin/rooms","101").getStatusCode().value());
+        assertEquals(403,post("/integration/rooms/block","svc-m3","{}").getStatusCode().value());
+        assertEquals(403,post("/integration/rooms/off-shelf","svc-m2","{}").getStatusCode().value());
+        assertEquals(403,post("/rooms","101","{\"password\":\"private-input\"}").getStatusCode().value());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE detail LIKE '%private-input%'",Integer.class));
+        assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE operator_id='101'",Integer.class)>0);
+    }
+
+    @Test
+    void roomAndSeatCannotWinSimultaneously() throws Exception {
+        long room = createRoom("R","08:00","22:00");
+        long seat = addSeat(room,"1",true);
+        var pool = Executors.newFixedThreadPool(2);
+        var barrier = new CyclicBarrier(2);
+        try {
+            var first = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return book("12",seat,day.toString(),10,11).getStatusCode().value();
+            });
+            var second = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return post("/integration/rooms/block","svc-m2","""
+                        {"roomId":%d,"date":"%s","hourSlots":[10],"action":"BLOCK","refId":"m2:9:BLOCK:1"}
+                        """.formatted(room,day)).getStatusCode().value();
+            });
+            int a=first.get(10,TimeUnit.SECONDS), b=second.get(10,TimeUnit.SECONDS);
+            assertTrue(a==201 && b==409 || a==409 && b==200, a+"/"+b);
+            assertEquals(1,count("room_allocation_fact")+count("seat_occupation"));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void repairHoldsAreIndependentAndLateCommandsCannotReopen() {
+        long room = createRoom("C","08:00","22:00");
+        long seat = addSeat(room,"1",true);
+        for (String op : new String[]{"1:OFF_SHELF","2:OFF_SHELF","1:RESTORE","1:OFF_SHELF","2:RESTORE"}) {
+            String[] args = op.split(":");
+            assertEquals(0,code(post("/integration/rooms/off-shelf","svc-m3","""
+                {"roomId":%d,"workOrderId":"%s","action":"%s"}
+                """.formatted(room,args[0],args[1]))));
+            if (!op.equals("2:RESTORE")) assertEquals(409,book("101",seat,day.toString(),9,10).getStatusCode().value());
+        }
+        assertEquals(201,book("101",seat,day.toString(),9,10).getStatusCode().value());
+    }
+}
