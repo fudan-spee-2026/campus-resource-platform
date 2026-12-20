@@ -1,0 +1,216 @@
+"""Pull one signed campus release. Python 3.9+, OpenSSH and GitHub read access."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zipfile import ZipFile
+
+REPO = "fudan-spee-2026/campus-resource-platform"
+WORKFLOW = ".github/workflows/ci.yml"
+TAG = r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+class HTTPSOnly(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        require(newurl.startswith("https://"), "拒绝非 HTTPS 下载")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class GitHub:
+    def __init__(self, token):
+        self.token = token
+        self.opener = build_opener(HTTPSOnly())
+
+    def get(self, path):
+        req = Request(f"https://api.github.com/repos/{REPO}/{path}")
+        # GitHub redirects ZIP downloads to temporary object storage URLs.
+        req.add_unredirected_header("Authorization", "Bearer " + self.token)
+        return self.opener.open(req, timeout=90)
+
+    def api(self, path):
+        with self.get(path) as response:
+            return json.load(response)
+
+    def download(self, item, path, limit):
+        require(0 < item["size_in_bytes"] <= limit, "制品大小异常")
+        with self.get(f"actions/artifacts/{int(item['id'])}/zip") as response, path.open("wb") as out:
+            digest = hashlib.sha256()
+            while chunk := response.read(1024 * 1024):
+                require(out.tell() + len(chunk) <= limit, "下载超过限制")
+                digest.update(chunk)
+                out.write(chunk)
+        require("sha256:" + digest.hexdigest() == item["digest"], "GitHub ZIP 摘要不符")
+
+
+def candidate(gh, stage):
+    channel = "campus-ready-" + stage
+    items = gh.api(f"actions/artifacts?name={channel}&per_page=100")["artifacts"]
+    items.sort(key=lambda a: (a["created_at"], a["id"]), reverse=True)
+    for item in items:
+        source = item.get("workflow_run")
+        if not source:
+            continue
+        branch = source["head_branch"]
+        if (item["name"] != channel or source["repository_id"] != source["head_repository_id"]
+                or not (branch == "main" if stage == "test" else re.fullmatch(TAG, branch))):
+            continue
+        # Never fall back to an older release if the newest authorization is unavailable.
+        if item["expired"]:
+            return None
+        run = gh.api(f"actions/runs/{int(source['id'])}")
+        if (run["path"] != WORKFLOW or run["event"] not in ("push", "workflow_dispatch")
+                or run["head_repository"]["full_name"] != REPO):
+            continue
+        if run["conclusion"] != "success" or run["status"] != "completed":
+            return None
+        require(run["head_sha"] == source["head_sha"] and run["head_branch"] == branch,
+                "清单来源与 CI 不一致")
+        if stage == "test" and gh.api("commits/main")["sha"] != run["head_sha"]:
+            return None
+        if stage == "prod":
+            require(gh.api("commits/" + branch)["sha"] == run["head_sha"], "正式标签已变更")
+            comparison = gh.api(f"compare/{run['head_sha']}...main")
+            require(comparison["status"] in ("ahead", "identical"), "正式版本不在主干历史中")
+        return item, run
+    return None
+
+
+def verify_notice(path, signers, stage, run):
+    with ZipFile(path) as archive:
+        require(sorted(archive.namelist()) == ["release.json", "release.json.sig"]
+                and all(i.file_size <= 8192 for i in archive.infolist()), "清单格式异常")
+        data = archive.read("release.json")
+        signature = path.with_suffix(".sig")
+        signature.write_bytes(archive.read("release.json.sig"))
+    principal = "campus-" + stage
+    subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(signers), "-I", principal,
+                    "-n", principal, "-s", str(signature)], input=data, check=True)
+    doc = json.loads(data)
+    ref = "refs/heads/main" if stage == "test" else "refs/tags/" + run["head_branch"]
+    expected = dict(repo=REPO, stage=stage, ref=ref, sha=run["head_sha"],
+                    run=str(run["id"]), attempt=str(run["run_attempt"]))
+    require(all(doc[k] == v for k, v in expected.items()), "签名内容与环境或运行不符")
+    require(re.fullmatch("[0-9]+", doc["artifact"]) and re.fullmatch("[a-f0-9]{64}", doc["digest"])
+            and re.fullmatch("[a-f0-9]{40}", doc["sha"]), "发布参数无效")
+    return doc
+
+
+def unpack(path, doc):
+    bundle = path.with_name("campus.tgz")
+    with ZipFile(path) as archive:
+        require(archive.namelist() == ["campus.tgz"] and archive.infolist()[0].file_size <= 4 * 1024**3,
+                "发布包格式异常")
+        digest = hashlib.sha256()
+        with archive.open("campus.tgz") as source, bundle.open("wb") as out:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+                out.write(chunk)
+    require(digest.hexdigest() == doc["digest"], "签名清单与发布包摘要不符")
+    path.unlink()
+    with tarfile.open(bundle, "r:gz") as archive:
+        total = 0
+        for entry in archive:
+            name = Path(entry.name)
+            require((entry.name == "images.tar" or name.parts[:1] == ("deploy",))
+                    and ".." not in name.parts and (entry.isfile() or entry.isdir()), "非法发布包条目")
+            if entry.isdir():
+                continue
+            total += entry.size
+            require(total <= 10 * 1024**3, "解包超过限制")
+            target = path.parent / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(entry) as src, target.open("xb") as dest:
+                shutil.copyfileobj(src, dest)
+    require((path.parent / "deploy/revision.txt").read_text().strip() == doc["sha"], "提交号不符")
+
+
+def pull(gh, stage, signers, root, check):
+    receipt = root / "last.json"
+    pending = root / "installing.json"
+    require(check or not pending.exists(), "上次安装未确认，请运维检查 installing.json")
+    selected = candidate(gh, stage)
+    if not selected:
+        print("未发现可发布的成功运行")
+        return
+    item, run = selected
+    stamp = [item["created_at"], item["id"]]
+    if not check and receipt.exists():
+        last = json.loads(receipt.read_text())
+        if stamp == last["stamp"]:
+            require((Path("/opt/campus") / stage / "current/revision.txt").read_text().strip()
+                    == last["sha"], "运行目录与发布记录不一致")
+            print("已部署", last["sha"])
+            return
+        require(stamp > last["stamp"], "拒绝重放旧清单")
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        work = Path(tmp)
+        notice = work / "notice.zip"
+        gh.download(item, notice, 64 * 1024)
+        doc = verify_notice(notice, signers, stage, run)
+        bundle = gh.api("actions/artifacts/" + doc["artifact"])
+        require(not bundle["expired"] and str(bundle["id"]) == doc["artifact"]
+                and bundle["workflow_run"]["id"] == run["id"]
+                and bundle["workflow_run"]["head_sha"] == doc["sha"]
+                and re.fullmatch(f"campus-{run['id']}-[0-9]+", bundle["name"]), "制品来源不符")
+        print("拉取", stage, doc["sha"], "制品", doc["artifact"], flush=True)
+        archive = work / "bundle.zip"
+        gh.download(bundle, archive, 4 * 1024**3)
+        unpack(archive, doc)
+        latest = candidate(gh, stage)
+        require(latest and latest[0]["id"] == item["id"] and latest[1]["run_attempt"] == run["run_attempt"],
+                "下载期间发布状态已变更")
+        if check:
+            print("签名、来源、摘要和版本验证通过，未安装")
+            return
+        pending.write_text(json.dumps(dict(stamp=stamp, **doc)) + "\n")
+        subprocess.run(["bash", "deploy/bin/install.sh", stage], cwd=work, check=True,
+                       env={"PATH": "/usr/bin:/bin", "HOME": str(work), "GITHUB_SHA": doc["sha"]})
+        pending.replace(receipt)
+        print("已验收", stage, doc["sha"])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("stage", choices=("test", "prod"))
+    parser.add_argument("--check", action="store_true", help="下载并完整验证，不执行安装")
+    args = parser.parse_args()
+    os.umask(0o077)
+    if args.check:
+        token = sys.stdin.readline().strip()
+        require(token, "只读检查从标准输入读取 GitHub 令牌")
+        with tempfile.TemporaryDirectory() as tmp:
+            pull(GitHub(token), args.stage, Path(__file__).with_name(args.stage + ".signers"), Path(tmp), True)
+    else:
+        token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "github-token").read_text().strip()
+        require(token, "只读 GitHub 令牌为空")
+        root = Path("/var/lib/campus-pull-" + args.stage)
+        with (root / "pull.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            pull(GitHub(token), args.stage, Path("/etc/campus") / (args.stage + ".signers"), root, False)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except HTTPError as error:
+        sys.exit(f"GitHub HTTP {error.code}，请核对凭据、限流和制品有效期")
+    except (ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))
+    except Exception as error:
+        # Do not log signed redirect URLs or credentials.
+        sys.exit(f"拉取中止 {type(error).__name__}")
