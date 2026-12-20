@@ -42,6 +42,7 @@
 - 首批已定契约（`common/contract`）：`RoomBlockRequest`（M2→M1，幂等键 refId）、`SeatOffShelfRequest`（M3→M1，幂等键 workOrderId）。
 - 服务可运行后导出快照：`curl -s localhost:808x/v3/api-docs > docs/api/snapshots/mX-openapi.json`。
 - 写回失败补偿：调用方 outbox 表 + `@Scheduled` 重试，不引入 MQ。
+- M2 私有安全摘要/历史规则按 ADR-008：仅投影显式白名单元数据，未知对象不遍历；历史 NOOP 不产生事件，实际变更记录连续版本。工厂不替代审批授权或数据库事务，业务状态/历史/必要 outbox 仍须同事务持久化。G04 评审前不注册完整入参序列化的公共审计切面，不将本批规则验证当作审计/历史已接入。
 
 ## 5. Git 工作流与需求追踪
 
