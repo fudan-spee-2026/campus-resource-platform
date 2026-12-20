@@ -11,13 +11,7 @@
 
 `snapshots/m1-openapi.json`、`snapshots/m2-openapi.json`、`snapshots/m3-openapi.json`
 
-更新方式（服务跑起来后导出）：
-
-```bash
-curl -s localhost:8081/v3/api-docs > snapshots/m1-openapi.json
-curl -s localhost:8082/v3/api-docs > snapshots/m2-openapi.json
-curl -s localhost:8083/v3/api-docs > snapshots/m3-openapi.json
-```
+快照限定于登录及跨服务调用。服务内部路径不带网关前缀。完整业务接口与授权边界见[后端接入说明](../backend.md)。变更前先改快照，之后用 [CI 联调](../../services/tests/backend_flow.py)验证实际请求和响应。
 
 ## 首批已定契约（common/contract 中的 DTO）
 
@@ -33,10 +27,12 @@ curl -s localhost:8083/v3/api-docs > snapshots/m3-openapi.json
 | 端点（M2） | 说明 |
 |---|---|
 | `POST /api/auth/login` | 登录，返回 JWT（M2 实现） |
-| 用户/角色/权限管理接口 | 待 M2 组细化需求后补充快照 |
+| `/users`、`/roles`、`/permissions` | 用户、角色与权限管理 |
+| `/internal/spaces`、`/internal/spaces/bootstrap` | M1 引导迁移和代理写入，M1/M3 读取 |
+| `/internal/workers`、`/internal/users/{id}/email` | M3 维修资格与邮件收件地址 |
 
 ### M3 暴露给全员
 
 | 端点（M3） | 说明 |
 |---|---|
-| 通知发送接口（供 M1 预约提醒调用） | 待 M3 组细化需求后补充快照 |
+| `POST /internal/notifications` | M1/M2 发送通知，按来源、事件和收件人去重 |

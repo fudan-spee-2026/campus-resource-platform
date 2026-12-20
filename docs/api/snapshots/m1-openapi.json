@@ -1,0 +1,213 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "M1 跨服务接口及登录契约",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/integration/rooms/block": {
+      "post": {
+        "summary": "M2 整室 BLOCK / RELEASE，refId 幂等，时段为左闭右开整小时格",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "code=0",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "refId": {
+                          "type": "string"
+                        },
+                        "result": {
+                          "type": "string"
+                        },
+                        "effectiveVersion": {
+                          "type": "integer"
+                        },
+                        "occupancyStatus": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "refId",
+                        "result",
+                        "effectiveVersion",
+                        "occupancyStatus"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式错误"
+          },
+          "401": {
+            "description": "凭证无效"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "404": {
+            "description": "记录不存在"
+          },
+          "409": {
+            "description": "资源或版本冲突，按业务码处理"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roomId": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "hourSlots": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "action": {
+                    "type": "string"
+                  },
+                  "refId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "roomId",
+                  "date",
+                  "hourSlots",
+                  "action",
+                  "refId"
+                ]
+              }
+            }
+          }
+        },
+        "operationId": "post_integration_rooms_block"
+      }
+    },
+    "/integration/rooms/off-shelf": {
+      "post": {
+        "summary": "M3 工单 OFF_SHELF / RESTORE，按工单独立解除",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "code=0",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式错误"
+          },
+          "401": {
+            "description": "凭证无效"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "404": {
+            "description": "记录不存在"
+          },
+          "409": {
+            "description": "资源或版本冲突，按业务码处理"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roomId": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "workOrderId": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "roomId",
+                  "workOrderId",
+                  "action"
+                ]
+              }
+            }
+          }
+        },
+        "operationId": "post_integration_rooms_off-shelf"
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "service": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {}
+  },
+  "x-contract-scope": "PARTIAL: service calls and login"
+}

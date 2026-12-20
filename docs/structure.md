@@ -28,7 +28,7 @@ campus-resource-platform/
 │   │       ├── main/
 │   │       │   ├── java/edu/fudan/campus/reservation/
 │   │       │   │   ├── ReservationApplication.java
-│   │       │   │   ├── room/       # 教室管理（D）
+│   │       │   │   ├── service/    # 教室目录投影、座位与预约
 │   │       │   │   ├── seat/       # 座位管理（D）
 │   │       │   │   ├── booking/    # 座位预约
 │   │       │   │   ├── checkin/    # 签到与违约
@@ -50,6 +50,7 @@ campus-resource-platform/
 │   │       │   │   ├── auth/       # 登录与身份认证（D）
 │   │       │   │   ├── user/       # 用户管理（D）
 │   │       │   │   ├── rbac/       # 角色权限（D）
+│   │       │   │   ├── space/      # D 公共目录存储与接口
 │   │       │   │   ├── application/# 教室申请
 │   │       │   │   ├── approval/   # 审批业务
 │   │       │   │   ├── integration/# 调用 M1
@@ -119,3 +120,7 @@ campus-resource-platform/
         └── deploy-prod.yml         # 生产环境发布
 ```
 
+
+## 公共目录与身份（ADR-013）
+
+公共层 D 的教室模型与服务间调用位于 common，目录由 M2 独占写入。M1 维护只读投影、座位与占用，M3 读取目录。M2 持有账号、授权和整室申请，M3 承接通知和维修。详见 [ADR-013](decisions/ADR-013-shared-directory.md)。
