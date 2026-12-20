@@ -1,0 +1,65 @@
+# 供 test/prod 通过 extends 复用。数据卷由对应环境声明。
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?需设置数据库管理口令}
+      M1_DB_PASSWORD: ${M1_DB_PASSWORD:?需设置 M1 口令}
+      M2_DB_PASSWORD: ${M2_DB_PASSWORD:?需设置 M2 口令}
+      M3_DB_PASSWORD: ${M3_DB_PASSWORD:?需设置 M3 口令}
+    volumes:
+      - ./mysql/init-server.sh:/docker-entrypoint-initdb.d/01-server.sh:ro
+    healthcheck:
+      # 走 TCP，避免初始化期间仅监听 socket 的临时实例提前通过。
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$M1_DB_PASSWORD" mysql -h 127.0.0.1 -u campus_m1 -e "SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  m1:
+    image: campus/m1:${RELEASE_SHA:?缺少构建版本}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on: &database
+      mysql:
+        condition: service_healthy
+    environment:
+      <<: &application
+        TZ: Asia/Shanghai
+        MYSQL_HOST: mysql
+        MYSQL_PORT: "3306"
+        JWT_SHARED_SECRET: ${JWT_SHARED_SECRET:?需设置 JWT 密钥}
+      MYSQL_USER: campus_m1
+      MYSQL_PASSWORD: ${M1_DB_PASSWORD:?}
+  m2:
+    image: campus/m2:${RELEASE_SHA:?}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on: *database
+    environment:
+      <<: *application
+      MYSQL_USER: campus_m2
+      MYSQL_PASSWORD: ${M2_DB_PASSWORD:?}
+  m3:
+    image: campus/m3:${RELEASE_SHA:?}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on: *database
+    environment:
+      <<: *application
+      MYSQL_USER: campus_m3
+      MYSQL_PASSWORD: ${M3_DB_PASSWORD:?}
+
+  nginx:
+    image: nginx:1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./revision.txt:/usr/share/nginx/html/revision.txt:ro
+    depends_on: [m1, m2, m3]
