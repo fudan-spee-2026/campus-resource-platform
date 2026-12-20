@@ -42,6 +42,7 @@
 - 首批已定契约（`common/contract`）：`RoomBlockRequest`（M2→M1，幂等键 refId）、`SeatOffShelfRequest`（M3→M1，幂等键 workOrderId）。
 - 服务可运行后导出快照：`curl -s localhost:808x/v3/api-docs > docs/api/snapshots/mX-openapi.json`。
 - 写回失败补偿：调用方 outbox 表 + `@Scheduled` 重试，不引入 MQ。
+- M2 私有 outbox 按 ADR-007：入队加入已有业务写事务；领取短事务提交后才做网络调用；完成/重试须匹配未过期租约与令牌。TASK-05A-I 当前仅存储基础，无 HTTP worker；V4 合入部署前须落实 V2→V3→V4 顺序，不能用 outOfOrder 或空占位迁移规避。用户验收私有实现不替代跨模块契约、公共改动及 schema 评审。
 
 ## 5. Git 工作流与需求追踪
 
