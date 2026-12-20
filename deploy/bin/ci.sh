@@ -8,7 +8,7 @@ work=$(mktemp -d "${RUNNER_TEMP:?}/campus.XXXXXXXX")
 mkdir -p "$work/deploy/"{bin,mysql,nginx,web/assets} "$work/context"
 # 白名单打包，排除环境文件、Git 数据、工作目录和本地开发凭据。
 cp deploy/compose.{services,test,prod}.yml "$work/deploy/"
-cp deploy/bin/{stack.sh,check-config.py,check-web.py,install.sh} "$work/deploy/bin/"
+cp deploy/bin/{stack.sh,check-config.py,check-web.py,verify-release.py,install.sh} "$work/deploy/bin/"
 cp deploy/mysql/init-server.sh "$work/deploy/mysql/"
 cp deploy/nginx/nginx.conf "$work/deploy/nginx/"
 cp frontend/dist/{index.html,mark.svg} "$work/deploy/web/"
