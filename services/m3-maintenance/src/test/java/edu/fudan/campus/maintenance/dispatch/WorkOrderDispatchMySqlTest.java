@@ -50,6 +50,71 @@ class WorkOrderDispatchMySqlTest {
         properties.add("spring.datasource.password", MYSQL::getPassword);
     }
 
+    @Autowired edu.fudan.campus.maintenance.repair.ResolutionService resolution;
+    @Autowired edu.fudan.campus.maintenance.notification.MailQueue queue;
+
+    @Test
+    void lateAssignmentEscalatesOnceAndMailIntentIsIdempotent() {
+        var order = create("late");
+        dispatch.assign(admin, order.id(), command("3001",0,null));
+        jdbc.update("UPDATE work_order SET first_assigned_at=UTC_TIMESTAMP()-INTERVAL 2 DAY, deadline_at=UTC_TIMESTAMP()-INTERVAL 1 DAY");
+        resolution.escalate();
+        resolution.escalate();
+        queue.assignments();
+        queue.assignments();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_order_history WHERE action='ESCALATED'",Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM campus_mail WHERE event_id LIKE 'late-%'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM campus_mail WHERE event_id LIKE 'assign-%'",Integer.class)).isOne();
+    }
+
+    @Test
+    void mailFailureCanRetryWithoutDuplicateDelivery() {
+        var client = org.mockito.Mockito.mock(edu.fudan.campus.common.security.CampusHttp.class);
+        var sender = org.mockito.Mockito.mock(org.springframework.mail.MailSender.class);
+        var delivery = new edu.fudan.campus.maintenance.notification.MailQueue(jdbc,client,sender,"test@example.invalid");
+        org.mockito.Mockito.when(client.call("m2",org.springframework.http.HttpMethod.GET,"/internal/users/2001/email",null))
+                .thenReturn(com.fasterxml.jackson.databind.node.TextNode.valueOf("reporter@example.invalid"));
+        org.mockito.Mockito.doThrow(new org.springframework.mail.MailSendException("fixture"))
+                .doNothing().when(sender).send(org.mockito.ArgumentMatchers.any(org.springframework.mail.SimpleMailMessage.class));
+        delivery.enqueue("svc-m1","notice","2001","预约提醒","HGX204");
+        delivery.enqueue("svc-m1","notice","2001","预约提醒","HGX204");
+        delivery.send();
+        assertThat(jdbc.queryForObject("SELECT attempts FROM campus_mail WHERE sent_at IS NULL",Integer.class)).isOne();
+        jdbc.update("UPDATE campus_mail SET retry_at=UTC_TIMESTAMP()");
+        delivery.send();
+        delivery.send();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM campus_mail WHERE sent_at IS NOT NULL",Integer.class)).isOne();
+        var message = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        org.mockito.Mockito.verify(sender,org.mockito.Mockito.times(2)).send(message.capture());
+        assertThat(message.getValue().getText()).contains("HGX204");
+        assertThat(message.getValue().getTo()).containsExactly("reporter@example.invalid");
+    }
+
+    @Test
+    void maintenanceRetriesAfterNetworkFailure() {
+        var client = org.mockito.Mockito.mock(edu.fudan.campus.common.security.CampusHttp.class);
+        var service = new edu.fudan.campus.maintenance.repair.ResolutionService(jdbc,queue,client,
+                new org.springframework.transaction.support.TransactionTemplate(transactions));
+        var order = create("network");
+        var assigned = dispatch.assign(admin,order.id(),command("3001",0,null));
+        var worker = actor("3001",READ_ASSIGNED,WORK);
+        service.apply(assigned,worker,"start",new edu.fudan.campus.maintenance.repair.ResolutionService.Input(
+                1L,null,null,null,null,null));
+        org.mockito.Mockito.when(client.call(org.mockito.ArgumentMatchers.eq("m1"),
+                org.mockito.ArgumentMatchers.eq(org.springframework.http.HttpMethod.POST),
+                org.mockito.ArgumentMatchers.eq("/integration/rooms/off-shelf"),org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new org.springframework.web.client.RestClientException("timeout"))
+                .thenReturn(com.fasterxml.jackson.databind.node.TextNode.valueOf("ALREADY_APPLIED"));
+        service.retry();
+        assertThat(reporting.detail(admin,order.id()).order().status()).isEqualTo(WorkOrderStatus.ASSIGNED);
+        jdbc.update("UPDATE work_order SET shelf_retry_at=UTC_TIMESTAMP()");
+        service.retry();
+        service.retry();
+        assertThat(reporting.detail(admin,order.id()).order().status()).isEqualTo(WorkOrderStatus.IN_PROGRESS);
+        assertThat(reporting.detail(admin,order.id()).history()).hasSize(3);
+    }
+
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired WorkOrderStore orders;
     @Autowired WorkOrderAssignmentStore assignments;
     @Autowired JdbcTemplate jdbc;
@@ -60,6 +125,7 @@ class WorkOrderDispatchMySqlTest {
 
     @BeforeEach
     void clearFixtures() {
+        jdbc.update("DELETE FROM campus_mail");
         jdbc.update("DELETE FROM notification_intent");
         jdbc.update("DELETE FROM work_order_history");
         jdbc.update("DELETE FROM work_order");
@@ -260,7 +326,7 @@ class WorkOrderDispatchMySqlTest {
                     VALUES (1, 'CREATED', '2001', 'REPORTED', ?)
                     """, LocalDateTime.ofInstant(FIRST, ZoneOffset.UTC));
             var upgrade = Flyway.configure().dataSource(source).load();
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(2);
             assertThat(old.queryForObject("SELECT description FROM work_order WHERE id = 1", String.class)).isEqualTo("原始故障");
             var row = old.queryForMap("SELECT first_assigned_at, deadline_at, version FROM work_order WHERE id = 1");
             assertThat(row.get("first_assigned_at")).isNull();

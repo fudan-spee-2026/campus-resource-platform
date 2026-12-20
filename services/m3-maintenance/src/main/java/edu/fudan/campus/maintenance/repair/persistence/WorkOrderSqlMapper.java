@@ -58,7 +58,7 @@ public interface WorkOrderSqlMapper {
             SET assignee_id = #{command.assigneeId}, status = #{toStatus}, version = version + 1,
                 first_assigned_at = COALESCE(first_assigned_at, #{now}),
                 deadline_at = COALESCE(deadline_at, #{deadline})
-            WHERE id = #{before.id} AND version = #{command.expectedVersion}
+            WHERE id = #{before.id} AND shelf_action IS NULL AND version = #{command.expectedVersion}
               AND status = #{before.status} AND (assignee_id <=> #{before.assigneeId})
             """)
     int assign(@Param("before") WorkOrder before, @Param("command") AssignWorkOrder command,
