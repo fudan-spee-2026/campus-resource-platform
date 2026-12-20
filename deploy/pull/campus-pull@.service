@@ -1,0 +1,20 @@
+[Unit]
+Description=Pull signed campus release (%i)
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=campus-deploy
+SupplementaryGroups=docker
+UMask=0077
+StateDirectory=campus-pull-%i
+StateDirectoryMode=0700
+LoadCredential=github-token:/etc/campus/%i.github-token
+ExecStart=/usr/bin/python3 -I -u /usr/local/lib/campus/pull.py %i
+TimeoutStartSec=45min
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/campus/%i
