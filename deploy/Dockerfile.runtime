@@ -1,0 +1,6 @@
+# 只接收当前 verify 产出的单个可执行 JAR，构建上下文不含源码、配置文件或凭据。
+FROM eclipse-temurin:17-jre
+WORKDIR /app
+COPY app.jar /app/app.jar
+USER 10001:10001
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
