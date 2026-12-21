@@ -37,7 +37,8 @@ public final class ApprovalRules {
             throw failure(CommonErrorCode.BAD_REQUEST, "须提供合法的驳回意见");
         }
         String normalized = comment.strip();
-        if (normalized.isBlank() || normalized.codePointCount(0, normalized.length()) > 500) {
+        if (normalized.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c))
+                || normalized.codePointCount(0, normalized.length()) > 500) {
             throw failure(CommonErrorCode.BAD_REQUEST, "驳回意见须为 1 至 500 个字符");
         }
         return changed(application, Status.REJECTED, Action.REJECT, actor.userId(), now,

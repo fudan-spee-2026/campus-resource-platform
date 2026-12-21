@@ -52,7 +52,8 @@ public final class ApplicationRules {
         }
         String normalizedPurpose = purpose.strip();
         int purposeLength = normalizedPurpose.codePointCount(0, normalizedPurpose.length());
-        if (normalizedPurpose.isBlank() || purposeLength > 500) {
+        if (normalizedPurpose.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c))
+                || purposeLength > 500) {
             throw badRequest("用途去除首尾空白后须为 1 至 500 个字符");
         }
         // Read once: time validation, submittedAt and expiry share one reference instant.
