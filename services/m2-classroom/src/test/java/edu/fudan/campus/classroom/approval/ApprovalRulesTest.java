@@ -170,7 +170,7 @@ class ApprovalRulesTest {
     }
 
     static Stream<String> invalidComments() {
-        return Stream.of(null, "", " \t\n\u2003", "字".repeat(501), "😀".repeat(501), "\uD800");
+        return Stream.of(null, "", " \t\n\u2003", "\u00A0\u2007\u202F", "字".repeat(501), "😀".repeat(501), "\uD800");
     }
 
     @ParameterizedTest

@@ -70,6 +70,7 @@ class ApplicationRulesTest {
                 Arguments.of(101L, TODAY, 9, 10, null),
                 Arguments.of(101L, TODAY, 9, 10, ""),
                 Arguments.of(101L, TODAY, 9, 10, " \n\t\u2003"),
+                Arguments.of(101L, TODAY, 9, 10, "\u00A0\u2007\u202F"),
                 Arguments.of(101L, TODAY, 9, 10, "\uD800"));
     }
 
