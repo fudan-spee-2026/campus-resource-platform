@@ -127,6 +127,7 @@ function own(id: number) {
   return found
 }
 function place(seatId: number, slot: Slot) {
+  sweep()
   const seat = db.seats.find((s) => s.id === seatId && s.status)
   requireThat(seat, '座位不可用')
   const r = room(seat.roomId)
@@ -134,6 +135,12 @@ function place(seatId: number, slot: Slot) {
   requireThat(!message, message)
   requireThat(!r.department || r.department === identity.value!.user.departmentCode, '仅限本院系预约')
   requireThat(within(r, slot), '不在开放时间内')
+  requireThat(
+    !db.bookings.some(
+      (b) => b.owner === actor() && (b.status === 0 || b.status === 1) && overlap(b, slot),
+    ),
+    '你在该时段已有预约，请到「我的预约」查看',
+  )
   const b = {
     ...slot,
     id: db.bookings.length + 1,
