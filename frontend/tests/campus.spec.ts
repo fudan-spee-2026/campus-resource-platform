@@ -53,6 +53,33 @@ test('筛选插座与开放时段，取消后可重新预约并持久化', async
   await expect(seat('01')).toBeDisabled()
 })
 
+test('同一人跨教室和历史复约不可重叠，取消后可换座', async ({ page }) => {
+  const { book, go, seat, click } = ui(page)
+  await book() // 204 教室 01 号，10:00–12:00
+  await go('座位预约')
+  await page.getByRole('button', { name: /光华楼西辅楼 206/ }).click()
+  await page.getByLabel('开始时间').selectOption('11')
+  await page.getByLabel('结束时间').selectOption('13')
+  await seat('01').click()
+  await click('预约座位')
+  await click('确认预约')
+  await expect(page.getByRole('alert')).toContainText('该时段已有预约')
+  await click('关闭')
+  await go('我的预约')
+  const previous = page.locator('article').filter({ hasText: '已完成' })
+  await previous.getByText('再次预约').click()
+  await page.getByLabel('预约日期').fill('2026-12-21')
+  await click('确认再次预约')
+  await expect(page.getByRole('alert')).toContainText('该时段已有预约')
+  await click('关闭')
+  await click('取消预约')
+  await click('确认取消预约')
+  await previous.getByText('再次预约').click()
+  await page.getByLabel('预约日期').fill('2026-12-21')
+  await click('确认再次预约')
+  await expect(page.locator('article').filter({ hasText: '待签到' })).toContainText('02 号座位')
+})
+
 test('签到码轮换，过期码失败，新码签到后统计更新', async ({ page }) => {
   const { click, go, profile, book } = ui(page)
   await book()

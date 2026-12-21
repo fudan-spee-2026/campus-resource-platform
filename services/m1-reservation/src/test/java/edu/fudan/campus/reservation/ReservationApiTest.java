@@ -49,6 +49,52 @@ class ReservationApiTest extends M1ApiTestBase {
     }
 
     @Test
+    @DisplayName("同人同日不能占多个座位，跨教室也校验，允许相邻时段和他人预约")
+    void userOverlapAcrossSeatsAndRooms() {
+        long room = createRoom("A", "08:00", "22:00");
+        long first = addSeat(room, "S1", true);
+        long second = addSeat(room, "S2", false);
+        long otherRoom = seat();
+        assertEquals(201, book("stu-1", first, tomorrow, 10, 12).getStatusCode().value());
+
+        var sameRoom = book("stu-1", second, tomorrow, 10, 12);
+        assertEquals(409, sameRoom.getStatusCode().value());
+        assertEquals(40901, code(sameRoom));
+        assertEquals(409, book("stu-1", otherRoom, tomorrow, 9, 11).getStatusCode().value());
+        assertEquals(409, book("stu-1", otherRoom, tomorrow, 11, 13).getStatusCode().value());
+        assertEquals(1, get("/reservations", "stu-1").getBody().path("data").size());
+        assertEquals(201, book("stu-1", otherRoom, tomorrow, 8, 10).getStatusCode().value());
+        assertEquals(201, book("stu-1", second, tomorrow, 12, 13).getStatusCode().value());
+        assertEquals(201, book("stu-2", second, tomorrow, 10, 12).getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("再次预约检查新日期上的本人冲突，取消后可原时段换座")
+    void repeatChecksTargetDateAndCancellationReleasesUserHours() {
+        long first = seat(), second = seat();
+        long origin = book("stu-1", first, tomorrow, 10, 12).getBody().at("/data/id").asLong();
+        String target = LocalDate.parse(tomorrow).plusDays(1).toString();
+        long existing = book("stu-1", second, target, 11, 12).getBody().at("/data/id").asLong();
+        String path = "/reservations/" + origin + "/repeat";
+        String body = "{\"date\":\"" + target + "\"}";
+        assertEquals(409, post(path, "stu-1", body).getStatusCode().value());
+        assertEquals(200, delete("/reservations/" + existing, "stu-1").getStatusCode().value());
+        assertEquals(201, post(path, "stu-1", body).getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("升级前的待签到和已签到预约仍阻止同人重复占座")
+    void existingBookingsWithoutUserOnOccupationStillBlockNewOnes() {
+        long first = seat(), second = seat();
+        assertEquals(201, book("stu-1", first, tomorrow, 10, 12).getStatusCode().value());
+        // 模拟 V6 前的小时格，唯一键不能替代对原预约单的检查。
+        assertEquals(2, jdbc.update("UPDATE seat_occupation SET user_id=NULL WHERE user_id='stu-1'"));
+        assertEquals(409, book("stu-1", second, tomorrow, 10, 11).getStatusCode().value());
+        jdbc.update("UPDATE booking SET status=1 WHERE user_id='stu-1'");
+        assertEquals(409, book("stu-1", second, tomorrow, 11, 12).getStatusCode().value());
+    }
+
+    @Test
     @DisplayName("单次上限四小时_参数调整立即生效")
     void maxHours_enforced_andAdjustable() {
         long seatId = seat();

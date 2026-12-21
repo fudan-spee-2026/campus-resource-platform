@@ -130,6 +130,39 @@ class BookingLifecycleTest extends M1ApiTestBase {
     }
 
     @Test
+    void concurrentOverlappingBookingsInDifferentRoomsHaveOneWinner() throws Exception {
+        long a = addSeat(createRoom("A", "08:00", "22:00"), "01", true);
+        long b = addSeat(createRoom("B", "08:00", "22:00"), "01", true);
+        var pool = Executors.newFixedThreadPool(2);
+        var barrier = new CyclicBarrier(2);
+        try {
+            var first = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return book("101", a, day.toString(), 9, 11);
+            });
+            var second = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return book("101", b, day.toString(), 10, 12);
+            });
+            var left = first.get(10, TimeUnit.SECONDS);
+            var right = second.get(10, TimeUnit.SECONDS);
+            boolean leftWon = left.getStatusCode().value() == 201;
+            assertEquals(201, (leftWon ? left : right).getStatusCode().value());
+            assertEquals(409, (leftWon ? right : left).getStatusCode().value());
+            assertEquals(40901, code(leftWon ? right : left));
+            assertEquals(1, count("booking"));
+            assertEquals(2, count("seat_occupation"));
+            assertEquals(2, jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM seat_occupation o JOIN booking b ON o.booking_id=b.id
+                    WHERE o.user_id='101' AND o.seat_id=b.seat_id AND o.seat_id=?
+                      AND o.hour_slot>=b.start_hour AND o.hour_slot<b.end_hour
+                    """, Integer.class, leftWon ? a : b));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void roomAndSeatCannotWinSimultaneously() throws Exception {
         long room = createRoom("R","08:00","22:00");
         long seat = addSeat(room,"1",true);

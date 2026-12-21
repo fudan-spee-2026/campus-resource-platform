@@ -128,6 +128,7 @@ function showConfirmation() {
     <div>
       <h1>自习座位预约</h1>
       <p>
+        同一时段只能预约一个座位。
         {{
           demo
             ? '单次最多预约 ' +

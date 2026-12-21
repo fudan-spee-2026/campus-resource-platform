@@ -151,7 +151,7 @@ class IntegrationApiTest extends M1ApiTestBase {
         long busyRoom = roomWithSeat();
         long busySeat = jdbc.queryForObject(
                 "SELECT id FROM seat WHERE room_id=" + busyRoom + " LIMIT 1", Long.class);
-        book("stu-1", busySeat, tomorrow, 9, 10);
+        assertEquals(201, book("stu-2", busySeat, tomorrow, 9, 10).getStatusCode().value());
 
         // A05 首版：已有占用 → 冲突，不自动取消
         ResponseEntity<JsonNode> conflict = post("/integration/rooms/off-shelf", "svc-m3",
