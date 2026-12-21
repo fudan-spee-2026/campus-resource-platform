@@ -20,7 +20,7 @@ import java.util.List;
 /**
  * 个人座位预约（R1-02/R1-05/R1-06）。
  *
- * <p>双层防超卖：应用层预检（整教室事实/维修/个人占格）+ UNIQUE(seat_id,date,hour_slot) 兜底。
+ * <p>预检当前占用和本人预约，按座位、用户分别用小时格唯一键处理并发。
  *
  */
 @Service
@@ -76,6 +76,15 @@ public class ReservationService {
             throw new BusinessException(CommonErrorCode.FORBIDDEN, "仅限本院系预约");
         validateHours(room, date, startHour, endHour);
         precheckConflicts(seat, date, startHour, endHour);
+        // 直接查预约单，覆盖 V6 前没有 user_id 的占用记录。左闭右开，首尾相接可约。
+        if (bookingMapper.exists(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getUserId, userId)
+                .eq(Booking::getDate, date)
+                .in(Booking::getStatus, Booking.STATUS_PENDING_SIGNIN, Booking.STATUS_CHECKED_IN)
+                .lt(Booking::getStartHour, endHour)
+                .gt(Booking::getEndHour, startHour))) {
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "你在该时段已有预约，请到「我的预约」查看");
+        }
 
         Booking booking = new Booking();
         booking.setUserId(userId);
@@ -89,6 +98,7 @@ public class ReservationService {
             bookingMapper.insert(booking);
             for (int slot = startHour; slot < endHour; slot++) {
                 SeatOccupation occupation = new SeatOccupation();
+                occupation.setUserId(userId);
                 occupation.setSeatId(seat.getId());
                 occupation.setRoomId(room.getId());
                 occupation.setDate(date);
@@ -98,8 +108,8 @@ public class ReservationService {
                 occupationMapper.insert(occupation);
             }
         } catch (DuplicateKeyException e) {
-            // 第二层兜底裁决：并发竞争落败
-            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "该座位时段已被占用");
+            // 不同教室的请求可以同时通过预检。任一小时冲突，回滚整笔预约及已写入的小时格。
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "座位或个人预约时段冲突，请刷新后重试");
         }
         // 回读 DB 默认列（createdAt/updatedAt），响应不出现 null
         return bookingMapper.selectById(booking.getId());

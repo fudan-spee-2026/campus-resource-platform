@@ -22,9 +22,9 @@ class StatsApiTest extends M1ApiTestBase {
         long s2 = addSeat(room, "S2", false);
 
         // 3 笔待签到 + 1 笔取消
-        book("stu-1", s1, tomorrow, 9, 11);
-        book("stu-1", s2, tomorrow, 9, 10);
-        book("stu-2", s1, tomorrow, 15, 16);
+        assertEquals(201, book("stu-1", s1, tomorrow, 9, 11).getStatusCode().value());
+        assertEquals(201, book("stu-2", s2, tomorrow, 9, 10).getStatusCode().value());
+        assertEquals(201, book("stu-1", s1, tomorrow, 15, 16).getStatusCode().value());
         long cancelId = book("stu-2", s2, tomorrow, 15, 16).getBody().get("data").get("id").asLong();
         delete("/reservations/" + cancelId, "stu-2");
 

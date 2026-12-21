@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 /**
  * 座位小时格占用（表 seat_occupation，V3）。
  *
- * <p>UNIQUE(seat_id, date, hour_slot) 是个人预约防超卖的最终裁决层（双层防超卖第二层）。
+ * <p>每个日期、小时分别按座位和用户唯一，避免一个座位被多人预约或一个人占多个座位。
  * 整教室占用的权威在教室级 room_allocation_fact（A03），本表只写 source=SELF。
  */
 @TableName("seat_occupation")
@@ -26,6 +26,7 @@ public class SeatOccupation {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private String userId;
     private Long seatId;
     private Long roomId;
     private LocalDate date;
@@ -37,6 +38,8 @@ public class SeatOccupation {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+    public String getUserId() { return userId; }
+    public void setUserId(String userId) { this.userId = userId; }
     public Long getSeatId() { return seatId; }
     public void setSeatId(Long seatId) { this.seatId = seatId; }
     public Long getRoomId() { return roomId; }
