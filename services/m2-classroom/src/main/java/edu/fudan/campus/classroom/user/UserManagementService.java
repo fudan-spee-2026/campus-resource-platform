@@ -2,6 +2,7 @@ package edu.fudan.campus.classroom.user;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import edu.fudan.campus.classroom.auth.*;
+import edu.fudan.campus.classroom.auth.IdentityMutationMapper.UserRole;
 import edu.fudan.campus.common.exception.BusinessException;
 import edu.fudan.campus.common.exception.CommonErrorCode;
 import org.springframework.dao.DuplicateKeyException;
@@ -11,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /** Private transaction service. No controller/JWT contract; actorId is server supplied. */
 @Service
@@ -109,15 +112,24 @@ public class UserManagementService {
         input.page(page, size);
         String filter = input.keyword(keyword);
         String state = status == null ? null : status.name();
-        List<UserView> records = mutations.pageUsers(filter, state, size, ((long) page - 1) * size)
-                .stream().map(this::view).toList();
+        var accounts = mutations.pageUsers(filter, state, size, ((long) page - 1) * size);
+        Map<Long, List<Long>> roles = accounts.isEmpty() ? Map.of()
+                : mutations.userRoles(accounts.stream().map(UserAccount::getId).toList()).stream()
+                        .collect(Collectors.groupingBy(UserRole::userId,
+                                Collectors.mapping(UserRole::roleId, Collectors.toList())));
+        var records = accounts.stream()
+                .map(account -> view(account, roles.getOrDefault(account.getId(), List.of()))).toList();
         return new UserPage(records, mutations.countUsers(filter, state), page, size);
     }
 
     private UserView view(UserAccount account) {
+        return view(account, mutations.roleIds(account.getId()));
+    }
+
+    private UserView view(UserAccount account, List<Long> roleIds) {
         return new UserView(account.getId(), account.getUsername(), account.getDisplayName(),
                 account.getDepartmentCode(), account.getEmail(), account.getStatus(),
-                account.getCreatedAt(), account.getUpdatedAt(), mutations.roleIds(account.getId()));
+                account.getCreatedAt(), account.getUpdatedAt(), roleIds);
     }
 
     /** Intentionally has no password/hash. Public DTO conversion belongs to the G02 phase. */
