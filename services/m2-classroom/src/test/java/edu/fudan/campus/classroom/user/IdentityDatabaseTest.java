@@ -7,7 +7,14 @@ import edu.fudan.campus.classroom.rbac.Permission;
 import edu.fudan.campus.classroom.rbac.PermissionMapper;
 import edu.fudan.campus.classroom.rbac.Role;
 import edu.fudan.campus.classroom.rbac.RoleMapper;
+import edu.fudan.campus.common.security.Actor;
+import edu.fudan.campus.common.security.GlobalExceptionHandler;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,10 +37,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Real Spring/MyBatis/MySQL behavior. Each test rolls back its own fixtures. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -90,6 +101,59 @@ class IdentityDatabaseTest {
                        payload->>'$.hourSlots' slots FROM integration_outbox WHERE event_type='RELEASE'
                 """)).containsEntry("action_name","RELEASE").containsEntry("room_id","1").containsEntry("slots","[10]");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox WHERE event_type='BLOCK'",Integer.class)).isZero();
+    }
+
+    private record Rejection(boolean secondLevel, String input, String expected) {}
+
+    static Stream<Rejection> rejections() {
+        String limit = "😀".repeat(500);
+        return Stream.of(
+                new Rejection(false, "  调整时间  ", "调整时间"),
+                new Rejection(true, " " + limit + " ", limit),
+                new Rejection(false, limit, limit),
+                new Rejection(false, "   ", null),
+                new Rejection(true, limit + "字", null));
+    }
+
+    @ParameterizedTest(name = "reject comment case {index}")
+    @MethodSource("rejections")
+    void rejectionPersistsOnlyValidatedComment(Rejection test) throws Exception {
+        directory.bootstrap(java.util.List.of());
+        var reviewer = user("reviewer", "fixture-" + UUID.randomUUID());
+        var role = role("TEST_REVIEWER");
+        grant(role, test.secondLevel() ? "classroom:approve:l2" : "classroom:approve:l1");
+        assign(reviewer, role);
+        int version = test.secondLevel() ? 1 : 0;
+        String pending = test.secondLevel() ? "PENDING_L2" : "PENDING_L1";
+        jdbc.update("""
+                INSERT INTO room_application(applicant_id,department,room_id,room_name,date,start_hour,end_hour,
+                    purpose,status,version,first_approver,expires_at,request_id,fingerprint)
+                VALUES(?,'SPEE',1,'HGX204',?,10,11,'考试',?,?,?,?,'review','example')
+                """, reviewer.getId() + 1, NOW.toLocalDate().plusDays(1), pending, version,
+                test.secondLevel() ? reviewer.getId() + 2 : null, NOW.plusHours(1));
+        long id = jdbc.queryForObject("SELECT id FROM room_application WHERE request_id='review'", Long.class);
+        var mvc = MockMvcBuilders.standaloneSetup(applications)
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        var actor = new Actor(reviewer.getId().toString(), "审批人", "SPEE", Set.of());
+        boolean valid = test.expected() != null;
+        try {
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor, null));
+            mvc.perform(post("/applications/{id}/reject", id).contentType("application/json")
+                    .content("""
+                            {"expectedVersion":%d,"comment":"%s"}
+                            """.formatted(version, test.input())))
+                    .andExpect(valid ? status().isOk() : status().isBadRequest());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        assertThat(jdbc.queryForMap("SELECT status,version FROM room_application WHERE id=?", id))
+                .containsEntry("status", valid ? "REJECTED" : pending)
+                .containsEntry("version", valid ? version + 1L : (long) version);
+        var comments = jdbc.queryForList("SELECT comment FROM application_history WHERE application_id=?", String.class, id);
+        if (valid) assertThat(comments).containsExactly(test.expected());
+        else assertThat(comments).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox WHERE application_id=?", Integer.class, id))
+                .isEqualTo(valid ? 1 : 0);
     }
 
     @Autowired UserAccountMapper users;
