@@ -28,6 +28,17 @@ public interface IdentityMutationMapper {
     @Select("SELECT role_id FROM sys_user_role WHERE user_id=#{id} ORDER BY role_id")
     List<Long> roleIds(long id);
 
+    record UserRole(long userId, long roleId) {}
+
+    @Select("""
+            <script>
+            SELECT user_id, role_id FROM sys_user_role WHERE user_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            ORDER BY user_id, role_id
+            </script>
+            """)
+    List<UserRole> userRoles(@Param("ids") List<Long> ids);
+
     @Select("SELECT permission_id FROM sys_role_permission WHERE role_id=#{id} ORDER BY permission_id")
     List<Long> permissionIds(long id);
 
@@ -44,7 +55,7 @@ public interface IdentityMutationMapper {
     int insertRolePermission(@Param("roleId") long roleId, @Param("permissionId") long permissionId);
 
     @Select("""
-            SELECT * FROM sys_user
+            SELECT id, username, display_name, department_code, email, status, created_at, updated_at FROM sys_user
             WHERE (#{keyword} IS NULL OR INSTR(username,#{keyword})>0 OR INSTR(display_name,#{keyword})>0)
               AND (#{status} IS NULL OR status=#{status})
             ORDER BY created_at DESC,id DESC LIMIT #{size} OFFSET #{offset}

@@ -1,5 +1,6 @@
 package edu.fudan.campus.classroom.user;
 
+import edu.fudan.campus.classroom.auth.IdentityApi;
 import edu.fudan.campus.classroom.auth.IdentityStatus;
 import edu.fudan.campus.classroom.auth.PasswordService;
 import edu.fudan.campus.classroom.rbac.AuthorizationMapper;
@@ -43,7 +44,9 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Real Spring/MyBatis/MySQL behavior. Each test rolls back its own fixtures. */
@@ -154,6 +157,76 @@ class IdentityDatabaseTest {
         else assertThat(comments).isEmpty();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox WHERE application_id=?", Integer.class, id))
                 .isEqualTo(valid ? 1 : 0);
+    }
+
+    @Autowired IdentityApi identity;
+
+    @Test
+    void userPageBatchesQueriesAndPreservesAssignedRoles() throws Exception {
+        var admin = user("page-admin", "fixture-" + UUID.randomUUID());
+        var manager = role("TEST_MANAGER");
+        grant(manager, "user:manage");
+        assign(admin, manager);
+        var shared = role("TEST_SHARED");
+        grant(shared, "classroom:read:all");
+        grant(shared, "classroom:apply");
+        var disabled = role("TEST_DISABLED");
+        disabled.setStatus(IdentityStatus.DISABLED);
+        roles.updateById(disabled);
+        var plain = user("batch-plain", "fixture-" + UUID.randomUUID());
+        var single = user("batch-single", "fixture-" + UUID.randomUUID());
+        var multi = user("batch-multi", "fixture-" + UUID.randomUUID());
+        assign(single, shared);
+        assign(multi, disabled);
+        assign(multi, shared);
+
+        var mvc = MockMvcBuilders.standaloneSetup(identity).build();
+        var actor = new Actor(admin.getId().toString(), "管理员", "SPEE", Set.of());
+        try {
+            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor, null));
+            sqlSession.clearCache();
+            long before = selectCount();
+            mvc.perform(get("/users").param("keyword", "batch-").param("size", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(3))
+                    .andExpect(jsonPath("$.data.records.length()").value(1))
+                    .andExpect(jsonPath("$.data.records[0].id").value(multi.getId().toString()));
+            long one = selectCount() - before;
+
+            sqlSession.clearCache();
+            before = selectCount();
+            mvc.perform(get("/users").param("keyword", "batch-").param("size", "3"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(3))
+                    .andExpect(jsonPath("$.data.records[0].username").value("batch-multi"))
+                    .andExpect(jsonPath("$.data.records[0].roles.length()").value(2))
+                    .andExpect(jsonPath("$.data.records[0].roles[0].id").value(shared.getId().toString()))
+                    .andExpect(jsonPath("$.data.records[0].roles[0].permissions[0]").value("classroom:apply"))
+                    .andExpect(jsonPath("$.data.records[0].roles[0].permissions[1]").value("classroom:read:all"))
+                    .andExpect(jsonPath("$.data.records[0].roles[1].status").value("DISABLED"))
+                    .andExpect(jsonPath("$.data.records[0].roles[1].permissions").isEmpty())
+                    .andExpect(jsonPath("$.data.records[1].id").value(single.getId().toString()))
+                    .andExpect(jsonPath("$.data.records[1].roles.length()").value(1))
+                    .andExpect(jsonPath("$.data.records[2].id").value(plain.getId().toString()))
+                    .andExpect(jsonPath("$.data.records[2].roles").isEmpty())
+                    .andExpect(jsonPath("$.data.records[0].passwordHash").doesNotExist());
+            long three = selectCount() - before;
+            System.out.printf("GET /users SELECTs: 1 user = %d, 3 users = %d%n", one, three);
+            assertThat(three).as("SELECTs for 3 users vs 1 user").isEqualTo(one);
+            assertThat(one).isBetween(1L, 6L);
+
+            mvc.perform(get("/users").param("keyword", "batch-").param("page", "2").param("size", "3"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(3))
+                    .andExpect(jsonPath("$.data.records").isEmpty());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    // MyBatis and JdbcTemplate share the test transaction's MySQL session.
+    private long selectCount() {
+        return jdbc.queryForObject("SHOW SESSION STATUS LIKE 'Com_select'", (rs, row) -> rs.getLong(2));
     }
 
     @Autowired UserAccountMapper users;

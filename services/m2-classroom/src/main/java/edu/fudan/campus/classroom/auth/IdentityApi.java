@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
@@ -25,6 +26,7 @@ public class IdentityApi {
     private final PasswordService passwords;
     private final Tokens tokens;
     private final JdbcTemplate db;
+    private final NamedParameterJdbcTemplate namedDb;
 
     public IdentityApi(UserManagementService users, RoleManagementService roles, UserAccountMapper accounts,
                        AuthorizationMapper auth, IdentityAccess access, PasswordService passwords, Tokens tokens,
@@ -37,6 +39,7 @@ public class IdentityApi {
         this.passwords = passwords;
         this.tokens = tokens;
         this.db = db;
+        this.namedDb = new NamedParameterJdbcTemplate(db);
     }
 
     @Bean
@@ -78,14 +81,19 @@ public class IdentityApi {
     private long me() { return Actor.current().userId(); }
 
     private List<RoleInfo> roleList(Long user) {
-        return db.query("""
+        return user == null ? queryRoles("", Map.of())
+                : queryRoles("WHERE r.id IN (SELECT role_id FROM sys_user_role WHERE user_id=:user)", Map.of("user", user));
+    }
+
+    private List<RoleInfo> queryRoles(String filter, Map<String, ?> params) {
+        return namedDb.query("""
             SELECT r.id,r.code,r.name,r.status,GROUP_CONCAT(p.code ORDER BY p.code) AS grants_list
             FROM sys_role r LEFT JOIN sys_role_permission rp ON rp.role_id=r.id
             LEFT JOIN sys_permission p ON p.id=rp.permission_id
-            WHERE ? IS NULL OR EXISTS(SELECT 1 FROM sys_user_role ur WHERE ur.user_id=? AND ur.role_id=r.id)
+            %s
             GROUP BY r.id ORDER BY r.id
-            """, (rs, n) -> new RoleInfo(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
-                rs.getString(5) == null ? List.of() : List.of(rs.getString(5).split(","))), user,user);
+            """.formatted(filter), params, (rs, n) -> new RoleInfo(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
+                rs.getString(5) == null ? List.of() : List.of(rs.getString(5).split(","))));
     }
 
     private UserInfo info(long id) {
@@ -112,7 +120,17 @@ public class IdentityApi {
     public ApiResponse<?> list(@RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="50") int size,
                                @RequestParam(required=false) String keyword, @RequestParam(required=false) IdentityStatus status) {
         var result = users.listUsers(me(), page, size, keyword, status);
-        return ok(Map.of("records", result.records().stream().map(u -> info(u.id())).toList(), "total", result.total()));
+        var roleIds = result.records().stream().flatMap(u -> u.roleIds().stream()).distinct().toList();
+        Map<Long, RoleInfo> byId = new HashMap<>();
+        if (!roleIds.isEmpty()) {
+            for (var role : queryRoles("WHERE r.id IN (:ids)", Map.of("ids", roleIds))) {
+                byId.put(Long.valueOf(role.id()), role);
+            }
+        }
+        var records = result.records().stream().map(u -> new UserInfo(String.valueOf(u.id()), u.username(),
+                u.displayName(), u.departmentCode(), u.email(), u.status(),
+                u.roleIds().stream().map(byId::get).filter(Objects::nonNull).toList())).toList();
+        return ok(Map.of("records", records, "total", result.total()));
     }
 
     @PostMapping("/users")
