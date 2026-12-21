@@ -174,14 +174,20 @@ public class ApplicationApi {
             default -> rules.cancel(app.snapshot(),actor,body.expectedVersion());
         };
         if (result.changed()) {
-            change(app,result.to(),result.operatorId(),body.comment());
+            String comment = body.comment();
+            if (result.action() == Action.REJECT) {
+                // ApprovalRules 已去除首尾空白并按 Unicode 码点校验驳回意见。
+                comment = result.comment();
+            } else if (comment != null && comment.length() > 500) {
+                throw new BusinessException(CommonErrorCode.BAD_REQUEST);
+            }
+            change(app,result.to(),result.operatorId(),comment);
             if (result.effect()==Effect.BLOCK_REQUIRED) send(app,"BLOCK");
         }
         return ok(find(id,false));
     }
 
     private void change(Application app, Status next, Long operator, String comment) {
-        if (comment != null && comment.length()>500) throw new BusinessException(CommonErrorCode.BAD_REQUEST);
         if (db.update("""
                 UPDATE room_application SET status=?,version=version+1,first_approver=COALESCE(?,first_approver)
                 WHERE id=? AND version=?
