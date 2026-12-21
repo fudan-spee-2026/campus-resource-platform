@@ -70,11 +70,13 @@ function submit() {
       const room = rooms.value.find((r) => r.id === roomId.value)
       if (!room || !within(room, slot.value)) throw new Error('请选择开放时段内的教室')
       if (!purpose.value) throw new Error('请填写用途')
+      if (Array.from(purpose.value).length > 500) throw new Error('申请用途不能超过 500 个字符')
       key ||= crypto.randomUUID()
       await api.apply(roomId.value, slot.value, purpose.value, key)
       review.value = false
     } else {
       if (action.value === 'reject' && !comment.value) throw new Error('请填写驳回意见')
+      if (Array.from(comment.value).length > 500) throw new Error('审批意见不能超过 500 个字符')
       await api.decide(selected.value!, action.value, comment.value)
     }
     notify('操作已提交')
@@ -156,14 +158,13 @@ function closeDialog() {
           >申请用途<textarea
             required
             v-model.trim="purpose"
-            maxlength="500"
             placeholder="请描述活动内容和使用需求"
           />
         </label>
         <p>整间教室需经两级审批，座位占用确认后方可使用。</p>
       </template>
       <label v-else-if="action !== 'cancel'"
-        >审批意见<textarea :required="action === 'reject'" v-model.trim="comment" maxlength="500" />
+        >审批意见<textarea :required="action === 'reject'" v-model.trim="comment" />
       </label>
       <button class="primary" :disabled="busy">
         {{ action === 'new' ? '提交申请' : '确认' + titles[action] }}
