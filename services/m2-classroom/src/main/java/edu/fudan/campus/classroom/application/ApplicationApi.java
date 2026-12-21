@@ -178,7 +178,7 @@ public class ApplicationApi {
             if (result.action() == Action.REJECT) {
                 // ApprovalRules 已去除首尾空白并按 Unicode 码点校验驳回意见。
                 comment = result.comment();
-            } else if (comment != null && comment.length() > 500) {
+            } else if (comment != null && comment.codePointCount(0, comment.length()) > 500) {
                 throw new BusinessException(CommonErrorCode.BAD_REQUEST);
             }
             change(app,result.to(),result.operatorId(),comment);

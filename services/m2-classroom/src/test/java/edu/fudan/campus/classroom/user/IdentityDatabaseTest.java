@@ -106,21 +106,25 @@ class IdentityDatabaseTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM integration_outbox WHERE event_type='BLOCK'",Integer.class)).isZero();
     }
 
-    private record Rejection(boolean secondLevel, String input, String expected) {}
+    private record ReviewCase(String action, boolean secondLevel, String input, String expected) {}
 
-    static Stream<Rejection> rejections() {
+    static Stream<ReviewCase> reviewCases() {
         String limit = "😀".repeat(500);
         return Stream.of(
-                new Rejection(false, "  调整时间  ", "调整时间"),
-                new Rejection(true, " " + limit + " ", limit),
-                new Rejection(false, limit, limit),
-                new Rejection(false, "   ", null),
-                new Rejection(true, limit + "字", null));
+                new ReviewCase("reject", false, "  调整时间  ", "调整时间"),
+                new ReviewCase("reject", true, " " + limit + " ", limit),
+                new ReviewCase("reject", false, limit, limit),
+                new ReviewCase("reject", false, "   ", null),
+                new ReviewCase("reject", true, limit + "字", null),
+                new ReviewCase("approve", false, limit, limit),
+                new ReviewCase("approve", false, limit + "字", null),
+                new ReviewCase("cancel", true, limit, limit),
+                new ReviewCase("cancel", true, limit + "字", null));
     }
 
-    @ParameterizedTest(name = "reject comment case {index}")
-    @MethodSource("rejections")
-    void rejectionPersistsOnlyValidatedComment(Rejection test) throws Exception {
+    @ParameterizedTest(name = "review comment case {index}")
+    @MethodSource("reviewCases")
+    void reviewPersistsOnlyValidatedComment(ReviewCase test) throws Exception {
         directory.bootstrap(java.util.List.of());
         var reviewer = user("reviewer", "fixture-" + UUID.randomUUID());
         var role = role("TEST_REVIEWER");
@@ -132,16 +136,22 @@ class IdentityDatabaseTest {
                 INSERT INTO room_application(applicant_id,department,room_id,room_name,date,start_hour,end_hour,
                     purpose,status,version,first_approver,expires_at,request_id,fingerprint)
                 VALUES(?,'SPEE',1,'HGX204',?,10,11,'考试',?,?,?,?,'review','example')
-                """, reviewer.getId() + 1, NOW.toLocalDate().plusDays(1), pending, version,
+                """, test.action().equals("cancel") ? reviewer.getId() : reviewer.getId() + 1, NOW.toLocalDate().plusDays(1), pending, version,
                 test.secondLevel() ? reviewer.getId() + 2 : null, NOW.plusHours(1));
         long id = jdbc.queryForObject("SELECT id FROM room_application WHERE request_id='review'", Long.class);
         var mvc = MockMvcBuilders.standaloneSetup(applications)
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         var actor = new Actor(reviewer.getId().toString(), "审批人", "SPEE", Set.of());
+        String next = switch (test.action()) {
+            case "approve" -> "PENDING_L2";
+            case "cancel" -> "CANCELLED";
+            case "reject" -> "REJECTED";
+            default -> throw new AssertionError(test.action());
+        };
         boolean valid = test.expected() != null;
         try {
             SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor, null));
-            mvc.perform(post("/applications/{id}/reject", id).contentType("application/json")
+            mvc.perform(post("/applications/{id}/{action}", id, test.action()).contentType("application/json")
                     .content("""
                             {"expectedVersion":%d,"comment":"%s"}
                             """.formatted(version, test.input())))
@@ -150,7 +160,7 @@ class IdentityDatabaseTest {
             SecurityContextHolder.clearContext();
         }
         assertThat(jdbc.queryForMap("SELECT status,version FROM room_application WHERE id=?", id))
-                .containsEntry("status", valid ? "REJECTED" : pending)
+                .containsEntry("status", valid ? next : pending)
                 .containsEntry("version", valid ? version + 1L : (long) version);
         var comments = jdbc.queryForList("SELECT comment FROM application_history WHERE application_id=?", String.class, id);
         if (valid) assertThat(comments).containsExactly(test.expected());
