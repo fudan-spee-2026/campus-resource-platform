@@ -10,6 +10,7 @@ import {
   type Slot,
   type Entry,
   type Application,
+  type Reviewed,
   type Order,
 } from '../model'
 import { can, identity, type Api } from './http'
@@ -351,6 +352,45 @@ export const local: Api = {
       utilization: capacityHours ? occupiedHours / capacityHours : 0,
     }
   },
+  async reviewed({ room, date, decision, page, size }) {
+    requireThat(can('classroom:approve:l1') || can('classroom:approve:l2'))
+    sweep()
+    const rows: Reviewed[] = []
+    for (const application of db.applications) {
+      if (!application.roomName.toLowerCase().includes(room.toLowerCase())) continue
+      const events = db.logs[application.id]
+      const level = events.findIndex((event) => event.operatorId === actor())
+      if (level < 1 || level > 2 || !can('classroom:approve:l' + level)) continue
+      const event = events[level]
+      // Existing local demo sessions stored the resulting status as the event type.
+      if (
+        ![
+          'LEVEL_ONE_APPROVED',
+          'LEVEL_TWO_APPROVED',
+          'PENDING_L2',
+          'APPROVED',
+          'CONFLICT',
+          'REJECTED',
+        ].includes(event.type)
+      )
+        continue
+      const result = event.type === 'REJECTED' ? 'REJECT' : 'APPROVE'
+      if (decision && decision !== result) continue
+      if (date && !event.createdAt.startsWith(date)) continue
+      rows.push({
+        application,
+        level,
+        decision: result,
+        reviewedAt: event.createdAt,
+        comment: event.comment,
+      })
+    }
+    rows.sort(
+      (a, b) =>
+        b.reviewedAt.localeCompare(a.reviewedAt) || Number(b.application.id) - Number(a.application.id),
+    )
+    return { total: rows.length, records: copy(rows.slice((page - 1) * size, page * size)) }
+  },
   async applications(review) {
     sweep()
     return db.applications.filter((a) => (review ? reviewable(a) : a.applicantId === actor())).map(copy)
@@ -399,7 +439,15 @@ export const local: Api = {
       }
     }
     a.version++
-    db.logs[a.id].push(entry(a.status, comment))
+    const logs = db.logs[a.id]
+    if (a.status === 'APPROVED' || a.status === 'CONFLICT') {
+      logs.push(
+        entry('LEVEL_TWO_APPROVED', comment),
+        entry(a.status === 'APPROVED' ? 'CONFIRMED' : 'CONFLICT', '', 'SYSTEM'),
+      )
+    } else {
+      logs.push(entry(a.status === 'PENDING_L2' ? 'LEVEL_ONE_APPROVED' : a.status, comment))
+    }
     save()
   },
   async history(id) {

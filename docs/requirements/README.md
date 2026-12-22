@@ -33,7 +33,7 @@ M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清�
 | RD-02 | 座位管理（登记/停用/插座标记） | 分工方案 | M1 SeatService、AdminController | RoomSeatApiTest、跨服务验收 | 已实现 |
 | R2-01 | 整教室预约申请（教室/时间/用途） | 任务书 | M2 ApplicationApi、ApplicationRules | ApplicationRulesTest、跨服务验收 | 已实现 |
 | R2-02 | 申请权限校验 | 任务书 | M2 IdentityAccess 复核当前授权与院系 | IdentityManagementTest、跨服务验收 | 已实现 |
-| R2-03 | 两级审批（通过/驳回） | 任务书 | M2 ApprovalRules、ApplicationApi、ApplicationHistoryRules | ApprovalRulesTest、跨服务验收 | 已实现 |
+| R2-03 | 两级审批（通过/驳回） | 任务书 | M2 ApprovalRules、ApplicationApi、ApplicationHistoryRules | ApprovalRulesTest、IdentityDatabaseTest.reviewedSeparatesPersonalDecisionsFromCurrentStatus、前端已办与时间线测试、跨服务验收 | 已实现 |
 | R2-04 | 超时自动撤销 | 任务书 | M2 ApplicationApi.expire 到期扫描与释放补偿 | IdentityDatabaseTest、ApprovalRulesTest | 已实现 |
 | RD-03 | 用户管理 | 分工方案 | M2 IdentityApi、UserManagementService | IdentityManagementTest、跨服务验收 | 已实现 |
 | RD-04 | 登录与 JWT 认证 | 分工方案 | M2 IdentityApi、common/security | BookingLifecycleTest、跨服务验收 | 已实现 |
