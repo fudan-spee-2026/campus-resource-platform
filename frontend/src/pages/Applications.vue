@@ -15,9 +15,11 @@ import {
 } from '../model'
 import Modal from '../components/Modal.vue'
 import TimeRange from '../components/TimeRange.vue'
-import HistoryList from '../components/HistoryList.vue'
+import ApprovalTimeline from '../components/ApprovalTimeline.vue'
+import ReviewedList from '../components/ReviewedList.vue'
 const reviewer = can('classroom:approve:l1') || can('classroom:approve:l2')
-const review = ref(reviewer && !can('classroom:apply'))
+type Tab = 'mine' | 'pending' | 'reviewed'
+const tab = ref<Tab>(reviewer && !can('classroom:apply') ? 'pending' : 'mine')
 const records = ref<Application[]>([])
 const rooms = ref<Room[]>([])
 const selected = ref<Application>()
@@ -38,16 +40,16 @@ const { run, busy, error } = useTask()
 let key = ''
 watch([roomId, slot, purpose], () => (key = ''), { deep: true })
 async function fetchList() {
-  records.value = await api.applications(review.value)
+  if (tab.value !== 'reviewed') records.value = await api.applications(tab.value === 'pending')
 }
-function load(next: boolean) {
+function load(next: Tab) {
   run(async () => {
-    review.value = next
+    tab.value = next
     records.value = []
     await fetchList()
   })
 }
-onMounted(() => load(review.value))
+onMounted(() => load(tab.value))
 function open(type: string, a?: Application) {
   run(async () => {
     if (type === 'new') {
@@ -73,7 +75,7 @@ function submit() {
       if (Array.from(purpose.value).length > 500) throw new Error('申请用途不能超过 500 个字符')
       key ||= crypto.randomUUID()
       await api.apply(roomId.value, slot.value, purpose.value, key)
-      review.value = false
+      tab.value = 'mine'
     } else {
       if (action.value === 'reject' && !comment.value) throw new Error('请填写驳回意见')
       if (Array.from(comment.value).length > 500) throw new Error('审批意见不能超过 500 个字符')
@@ -99,17 +101,35 @@ function closeDialog() {
   <section class="card panel stack">
     <div class="row spread">
       <div class="tabs">
-        <button :class="{ active: !review }" :disabled="busy" @click="load(false)">我的申请</button>
-        <button v-if="reviewer" :class="{ active: review }" :disabled="busy" @click="load(true)">
+        <button :class="{ active: tab === 'mine' }" :disabled="busy" @click="load('mine')">
+          我的申请
+        </button>
+        <button
+          v-if="reviewer"
+          :class="{ active: tab === 'pending' }"
+          :disabled="busy"
+          @click="load('pending')"
+        >
           待我审批
         </button>
+        <button
+          v-if="reviewer"
+          :class="{ active: tab === 'reviewed' }"
+          :disabled="busy"
+          @click="load('reviewed')"
+        >
+          我的已办
+        </button>
       </div>
-      <button class="icon" aria-label="刷新申请" @click="load(review)"><RotateCw /></button>
+      <button v-if="tab !== 'reviewed'" class="icon" aria-label="刷新申请" @click="load(tab)">
+        <RotateCw />
+      </button>
     </div>
     <p v-if="error && !action" role="alert">{{ error }}</p>
-    <div v-if="!records.length && !error && !busy" class="blank">
+    <ReviewedList v-if="tab === 'reviewed'" @history="open('history', $event)" />
+    <div v-else-if="!records.length && !error && !busy" class="blank">
       <Landmark />
-      <h3>{{ review ? '暂无待审批申请' : '暂无教室申请' }}</h3>
+      <h3>{{ tab === 'pending' ? '暂无待审批申请' : '暂无教室申请' }}</h3>
       <p>整间教室需经两级审批，座位占用确认后方可使用。</p>
     </div>
     <article v-for="a in records" :key="a.id" class="record">
@@ -124,7 +144,7 @@ function closeDialog() {
       </div>
       <div class="actions">
         <button class="text" @click="open('history', a)">审批记录</button>
-        <template v-if="review"
+        <template v-if="tab === 'pending'"
           ><button class="text danger" @click="open('reject', a)">驳回</button
           ><button class="outline" @click="open('approve', a)">通过</button></template
         >
@@ -143,7 +163,7 @@ function closeDialog() {
       {{ selected.roomName }} · {{ selected.date }} {{ range(selected) }}
       <p>{{ selected.purpose }}</p>
     </div>
-    <HistoryList v-if="action === 'history'" :items="logs" />
+    <ApprovalTimeline v-if="action === 'history'" :items="logs" />
     <form v-else class="stack" @submit.prevent="submit">
       <template v-if="action === 'new'">
         <label
@@ -155,11 +175,7 @@ function closeDialog() {
         >
         <TimeRange v-model="slot" />
         <label
-          >申请用途<textarea
-            required
-            v-model.trim="purpose"
-            placeholder="请描述活动内容和使用需求"
-          />
+          >申请用途<textarea required v-model.trim="purpose" placeholder="请描述活动内容和使用需求" />
         </label>
         <p>整间教室需经两级审批，座位占用确认后方可使用。</p>
       </template>

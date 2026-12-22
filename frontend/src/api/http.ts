@@ -1,6 +1,8 @@
 import { shallowRef } from 'vue'
 import type {
   Application,
+  ReviewQuery,
+  Reviewed,
   Booking,
   Code,
   Config,
@@ -131,6 +133,13 @@ export const http = {
     return { ...counts, ...seats }
   },
   // Candidate M2 and M3 DTOs. Keep unreviewed paths at this boundary.
+  reviewed: ({ page, size, room, date, decision }: ReviewQuery) => {
+    const query = new URLSearchParams({ page: String(page), size: String(size) })
+    if (room) query.set('room', room)
+    if (date) query.set('date', date)
+    if (decision) query.set('decision', decision)
+    return request<{ total: number; records: Reviewed[] }>('/m2/approvals/reviewed?' + query)
+  },
   applications: (review: boolean) =>
     pages<Application>(review ? '/m2/approvals/pending' : '/m2/applications/mine'),
   apply: (roomId: number, slot: Slot, purpose: string, key: string) =>

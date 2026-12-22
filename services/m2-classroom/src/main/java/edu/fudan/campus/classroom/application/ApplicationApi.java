@@ -148,6 +148,56 @@ public class ApplicationApi {
         return ok(Map.of("total",count,"records",rows));
     }
 
+    enum DecisionFilter { APPROVE, REJECT }
+    record Reviewed(Application application, int level, DecisionFilter decision, String comment,
+                    LocalDateTime reviewedAt) {}
+
+    @GetMapping("/approvals/reviewed")
+    @Transactional(readOnly = true)
+    public ApiResponse<?> reviewed(@RequestParam(defaultValue="1") int page,
+                                   @RequestParam(defaultValue="10") int size,
+                                   @RequestParam(required=false) LocalDate date,
+                                   @RequestParam(defaultValue="") String room,
+                                   @RequestParam(required=false) DecisionFilter decision) {
+        if (page < 1 || size < 1 || size > 100 || room.length() > 64)
+            throw new BusinessException(CommonErrorCode.BAD_REQUEST);
+        var user = actor();
+        boolean first = user.permissions().contains("classroom:approve:l1");
+        boolean second = user.permissions().contains("classroom:approve:l2");
+        if (!first && !second) throw new BusinessException(CommonErrorCode.FORBIDDEN);
+
+        // Only the acting reviewer, within their current scope. A rejection can occur at either level.
+        String from = """
+                FROM application_history h JOIN room_application a ON a.id=h.application_id
+                WHERE h.operator_id=? AND h.event_type IN ('LEVEL_ONE_APPROVED','LEVEL_TWO_APPROVED','REJECTED')
+                  AND ((? AND a.department=? AND h.version=1)
+                    OR (? AND a.first_approver IS NOT NULL AND h.version=2))
+                """;
+        List<Object> args = new ArrayList<>();
+        Collections.addAll(args, Long.toString(user.userId()), first, user.departmentCode(), second);
+        if (date != null) {
+            from += " AND h.created_at>=? AND h.created_at<?";
+            Collections.addAll(args, date.atStartOfDay(), date.plusDays(1).atStartOfDay());
+        }
+        if (!room.isBlank()) {
+            from += " AND INSTR(a.room_name,?)>0";
+            args.add(room.strip());
+        }
+        if (decision != null) {
+            from += " AND (h.event_type='REJECTED')=?";
+            args.add(decision == DecisionFilter.REJECT);
+        }
+        long total = db.queryForObject("SELECT COUNT(*) " + from, Long.class, args.toArray());
+        Collections.addAll(args, size, (long) (page - 1) * size);
+        var records = db.query("""
+                SELECT a.*, h.version AS review_level, h.event_type, h.comment, h.created_at
+                """ + from + " ORDER BY h.created_at DESC, a.id DESC LIMIT ? OFFSET ?",
+                (rs, n) -> new Reviewed(ROW.mapRow(rs, n), rs.getInt("review_level"),
+                        "REJECTED".equals(rs.getString("event_type")) ? DecisionFilter.REJECT : DecisionFilter.APPROVE,
+                        rs.getString("comment"), rs.getObject("created_at", LocalDateTime.class)), args.toArray());
+        return ok(Map.of("total", total, "records", records));
+    }
+
     @GetMapping("/applications/{id}/history")
     public ApiResponse<?> history(@PathVariable long id) {
         var app = find(id,false);

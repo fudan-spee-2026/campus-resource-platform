@@ -74,6 +74,20 @@ export interface Application extends Slot {
   version: number
   expiresAt?: string
 }
+export interface ReviewQuery {
+  room: string
+  date: string
+  decision: string
+  page: number
+  size: number
+}
+export interface Reviewed {
+  application: Application
+  level: number
+  decision: 'APPROVE' | 'REJECT'
+  reviewedAt: string
+  comment?: string | null
+}
 export interface Order {
   id: string
   roomId: number

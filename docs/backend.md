@@ -14,7 +14,9 @@
 
 1. 首次通过 M1 请求 `GET /rooms` 会把旧库所有教室按原 ID 导入公共目录，包括停用记录。仅空库使用公共模板和演示座位。迁移前备份三库，避免旧版应用同时写入。M2 目录版本单调递增。M1 的 room 只保存投影，新建和修改转交 D。目录暂时不可用时新占用失败，历史与个人取消仍可用。
 2. M1 路径使用网关前缀 `/api/m1`。教室查询支持 building、department，座位查询支持 hasPower 和成组传入的 date、startHour、endHour。区间左闭右开，以北京时间为准。个人预约默认最多 4 小时。系统按教室串行裁决个人、整室和维修请求。个人来源在 seat_occupation，整室来源在 room_allocation_command 和 room_allocation_fact，维修来源在 repair_off_shelf。大屏取码需要 room:manage。签到、违约和清退在本库按行加锁。利用率为所选日期内当前启用座位的个人占用小时数除以当前开放容量，未保留过去的开放时间快照。
-3. M2 `POST /applications` 使用 Idempotency-Key。默认整室上限 8 小时，审批截至提交后 24 小时或预约开始时间中较早者。一级按院系，二级按校级授权，同一人不可兼任本单两级或自审。二审后先进入 CONFIRMING，M1 确认后进入 APPROVED，冲突进入 CONFLICT。待审批被驳回或撤销时尚无占用。确认中到期会排入 RELEASE，M1 先收到 RELEASE 也会拦截迟到的 BLOCK。
+3. M2 `GET /approvals/reviewed` 只查询本人已处理的申请。初审限当前有初审权限且申请院系与本人相同，复审限当前有复审权限且存在初审通过记录。可选 `date`（上海时间处理日，YYYY-MM-DD）、`room`（教室名包含）、`decision`（本人 APPROVE 或 REJECT）、`page`（从 1 开始）、`size`（默认 10，最大 100）。按处理时间、申请 ID 倒序返回 total、records。每项包含 application、level、decision、comment 和 reviewedAt。申请当前状态与本人决定独立，时间线复用原历史查询及权限边界。
+
+   M2 `POST /applications` 使用 Idempotency-Key。默认整室上限 8 小时，审批截至提交后 24 小时或预约开始时间中较早者。一级按院系，二级按校级授权，同一人不可兼任本单两级或自审。二审后先进入 CONFIRMING，M1 确认后进入 APPROVED，冲突进入 CONFLICT。待审批被驳回或撤销时尚无占用。确认中到期会排入 RELEASE，M1 先收到 RELEASE 也会拦截迟到的 BLOCK。
 4. M3 `/work-orders` 支持报修、查本人、查承接单与管理查询。派单后默认 24 小时超时，可通过 `CAMPUS_MAINTENANCE_SLA` 设置，改派不重置期限。超时只升级一次，通知最近派单人和当前维修员。开工须先确认下架，已有占用时返回冲突。网络异常保留待处理动作自动重试，待确认期间不可改派。驳回继续维修，验收通过仅恢复当前工单，全部工单解除后座位才可约。报修人及拥有全局查看与验收权限的管理员可以验收。维修人不能自行验收，仅报修人可评价一次。M2 V6 为已有派单和全局查看权限的内置 ADMIN 补充验收授权，需重新登录获取新权限。
 5. 三库各自记录写请求审计，省略请求体、令牌和口令。M1 预约提醒和清退、M2 审批结果、M3 派单和工单进度使用持久任务。M3 使用 `MAIL_HOST`、`MAIL_PORT`、`MAIL_USERNAME`、`MAIL_PASSWORD` 和 `MAIL_FROM` 发送。SMTP 接收后进程意外退出可能导致重复投递。缺少收件地址或发送失败时保留记录并退避重试。
 
