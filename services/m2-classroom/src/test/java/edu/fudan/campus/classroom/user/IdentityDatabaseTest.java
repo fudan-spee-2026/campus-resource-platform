@@ -169,6 +169,80 @@ class IdentityDatabaseTest {
                 .isEqualTo(valid ? 1 : 0);
     }
 
+    @Test
+    void reviewedSeparatesPersonalDecisionsFromCurrentStatus() throws Exception {
+        directory.bootstrap(java.util.List.of());
+        var first = user("first-review", "fixture-" + UUID.randomUUID());
+        var second = user("second-review", "fixture-" + UUID.randomUUID());
+        var other = user("other-review", "fixture-" + UUID.randomUUID());
+        var l1 = role("TEST_FIRST_REVIEW");
+        var l2 = role("TEST_SECOND_REVIEW");
+        grant(l1, "classroom:approve:l1");
+        grant(l2, "classroom:approve:l2");
+        assign(first, l1);
+        assign(other, l1);
+        assign(second, l2);
+        var mvc = MockMvcBuilders.standaloneSetup(applications)
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        String path = "/approvals/reviewed";
+        try {
+            asReviewer(first);
+            for (int i = 1; i <= 2; i++) {
+                jdbc.update("""
+                        INSERT INTO room_application(id,applicant_id,department,room_id,room_name,date,start_hour,end_hour,
+                            purpose,status,expires_at,request_id,fingerprint)
+                        VALUES(?,99999,'SPEE',1,?,?,10,11,'考试','PENDING_L1',?,?,'example')
+                        """, i, "教室" + i, NOW.toLocalDate().plusDays(1), NOW.plusHours(1), "review-" + i);
+                mvc.perform(post("/applications/{id}/approve", i).contentType("application/json")
+                        .content("""
+                                {"expectedVersion":0,"comment":"初审同意"}
+                                """)).andExpect(status().isOk());
+            }
+            asReviewer(second);
+            mvc.perform(post("/applications/1/reject").contentType("application/json")
+                    .content("""
+                            {"expectedVersion":1,"comment":"复审驳回"}
+                            """)).andExpect(status().isOk());
+            mvc.perform(get(path).param("decision","REJECT"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
+                    .andExpect(jsonPath("$.data.records[0].level").value(2))
+                    .andExpect(jsonPath("$.data.records[0].comment").value("复审驳回"));
+
+            asReviewer(first);
+            mvc.perform(get(path).param("page","2").param("size","1"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2))
+                    .andExpect(jsonPath("$.data.records.length()").value(1))
+                    .andExpect(jsonPath("$.data.records[0].application.id").value("1"))
+                    .andExpect(jsonPath("$.data.records[0].application.status").value("REJECTED"))
+                    .andExpect(jsonPath("$.data.records[0].decision").value("APPROVE"))
+                    .andExpect(jsonPath("$.data.records[0].comment").value("初审同意"));
+            mvc.perform(get(path).param("room","室2").param("date",NOW.toLocalDate().toString()).param("decision","APPROVE"))
+                    .andExpect(jsonPath("$.data.total").value(1))
+                    .andExpect(jsonPath("$.data.records[0].application.status").value("PENDING_L2"));
+            mvc.perform(get(path).param("date",NOW.toLocalDate().plusDays(1).toString()))
+                    .andExpect(jsonPath("$.data.total").value(0));
+            mvc.perform(get(path).param("decision","REJECT")).andExpect(jsonPath("$.data.total").value(0));
+            mvc.perform(get(path).param("size","101")).andExpect(status().isBadRequest());
+            mvc.perform(get("/applications/1/history")).andExpect(jsonPath("$.data[1].comment").value("复审驳回"));
+            asReviewer(other);
+            mvc.perform(get(path)).andExpect(jsonPath("$.data.total").value(0));
+            asReviewer(first);
+            first.setDepartmentCode("OTHER");
+            users.updateById(first);
+            mvc.perform(get(path)).andExpect(jsonPath("$.data.total").value(0));
+            mvc.perform(get("/applications/1/history")).andExpect(status().isNotFound());
+            asReviewer(user("non-reviewer", "fixture-" + UUID.randomUUID()));
+            mvc.perform(get(path)).andExpect(status().isForbidden());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void asReviewer(UserAccount account) {
+        var actor = new Actor(account.getId().toString(), account.getUsername(), account.getDepartmentCode(), Set.of());
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(actor, null));
+    }
+
     @Autowired IdentityApi identity;
 
     @Test
