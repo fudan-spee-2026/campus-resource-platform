@@ -168,6 +168,17 @@ export const appLabels: Record<string, string> = {
   CANCELLED: '已撤销',
   CONFLICT: '占用冲突',
 }
+export const workOrderHistoryLabels: Record<string, string> = {
+  CREATED: '创建报修',
+  ASSIGNED: '派单',
+  REASSIGNED: '改派',
+  STARTED: '开始维修',
+  COMPLETED: '提交完工',
+  ACCEPTED: '验收通过',
+  REJECTED: '驳回返工',
+  EVALUATED: '提交评价',
+  ESCALATED: '超时升级',
+}
 export const orderLabels: Record<string, string> = {
   REPORTED: '待派单',
   ASSIGNED: '待开工',
