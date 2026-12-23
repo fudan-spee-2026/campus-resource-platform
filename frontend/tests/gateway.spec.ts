@@ -140,3 +140,71 @@ test('已办按处理日期、教室和本人决定分页，时间线展示系�
   await expect(page.locator('.history section b')).toHaveText(['提交申请', '初审通过', '超时自动撤销'])
   await expect(page.locator('.history section').last()).toContainText('系统')
 })
+
+test('M3 工单详情将历史动作显示为中文并保留未知动作', async ({ page }) => {
+  const auth = crypto.randomUUID()
+  const order = {
+    id: '8',
+    roomId: 2,
+    roomName: 'HGX204',
+    reporterId: '3',
+    assigneeId: '7',
+    description: '插座短路',
+    status: 'ACCEPTED',
+    version: 5,
+    createdAt: '2026-12-21T05:18:00',
+    history: [],
+  }
+  const history = [
+    'CREATED',
+    'ASSIGNED',
+    'STARTED',
+    'COMPLETED',
+    'ACCEPTED',
+    'ESCALATED',
+    'FUTURE_EVENT',
+  ].map((type, i) => ({
+    type,
+    operatorId: type === 'ESCALATED' ? 'SYSTEM' : String(i + 3),
+    createdAt: '2026-12-21T05:18:00',
+  }))
+  await page.route('**/api/**', async (route) => {
+    const req = route.request()
+    const { pathname } = new URL(req.url())
+    const ok = (data: unknown) => route.fulfill({ json: { code: 0, data } })
+    if (pathname === '/api/auth/login')
+      return ok({
+        accessToken: auth,
+        expiresIn: 900,
+        identity: {
+          user: { id: '9', displayName: '调度员', roles: [] },
+          permissions: ['maintenance:read:all'],
+        },
+      })
+    if (pathname === '/api/m3/work-orders') {
+      expect(req.headers().authorization).toBe('Bearer ' + auth)
+      return ok({ total: 1, records: [order] })
+    }
+    if (pathname === '/api/m3/work-orders/8') {
+      expect(req.headers().authorization).toBe('Bearer ' + auth)
+      return ok({ order, history })
+    }
+    return route.abort()
+  })
+  await page.goto('http://127.0.0.1:5191')
+  await page.getByLabel('校园账号').fill('dispatcher')
+  await page.getByLabel('密码').fill('test')
+  await page.getByRole('button', { name: '登录' }).click()
+  await page.getByRole('link', { name: '物业报修' }).click()
+  await page.getByRole('button', { name: '详情' }).click()
+  await expect(page.locator('.history section b')).toHaveText([
+    '创建报修',
+    '派单',
+    '开始维修',
+    '提交完工',
+    '验收通过',
+    '超时升级',
+    'FUTURE_EVENT',
+  ])
+  await expect(page.locator('.history section').nth(5)).toContainText('系统')
+})
