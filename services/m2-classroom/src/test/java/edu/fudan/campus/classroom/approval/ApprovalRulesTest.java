@@ -205,7 +205,7 @@ class ApprovalRulesTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Status.class, names = {"CONFIRMING", "APPROVED", "REJECTED", "EXPIRED", "CONFLICT"})
+    @EnumSource(value = Status.class, names = {"CONFIRMING", "REJECTED", "EXPIRED", "CONFLICT"})
     void ownerCannotCancelNonPendingStates(Status status) {
         expectFailure(CommonErrorCode.CONFLICT, () -> rules.cancel(snapshot(status), actor(1, null), 4));
     }
@@ -246,9 +246,9 @@ class ApprovalRulesTest {
 
     @Test
     void levelTwoSnapshotCannotInventMissingLevelOneHistory() {
-        assertThatThrownBy(() -> new Snapshot(10, 1, "SPEE", Status.PENDING_L2, 4, DEADLINE, null))
+        assertThatThrownBy(() -> new Snapshot(10, 1, "SPEE", Status.PENDING_L2, 4, DEADLINE, null, DEADLINE, DEADLINE.plusSeconds(7200)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Snapshot(10, 1, "", Status.PENDING_L1, 4, DEADLINE, null))
+        assertThatThrownBy(() -> new Snapshot(10, 1, "", Status.PENDING_L1, 4, DEADLINE, null, DEADLINE, DEADLINE.plusSeconds(7200)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Actor(0, "SPEE", ALL)).isInstanceOf(IllegalArgumentException.class);
     }
@@ -264,13 +264,35 @@ class ApprovalRulesTest {
         assertThat(decision.occurredAt()).isNull();
     }
 
+    @Test
+    void approvedOwnerCanCancelOrEndEarlyOnlyUntilEnd() {
+        Snapshot app = snapshot(Status.APPROVED);
+        Actor owner = actor(1, null);
+        Decision before = at(app.startsAt().minusNanos(1)).cancel(app, owner, 4);
+        assertThat(before.to()).isEqualTo(Status.CANCELLING);
+        assertThat(before.effect()).isEqualTo(Effect.RELEASE_REQUIRED);
+        for (Instant now : new Instant[]{app.startsAt(), app.endsAt().minusNanos(1)}) {
+            Decision during = at(now).cancel(app, owner, 4);
+            assertThat(during.to()).isEqualTo(Status.ENDING_EARLY);
+            assertThat(during.effect()).isEqualTo(Effect.RELEASE_REQUIRED);
+        }
+        expectFailure(CommonErrorCode.CONFLICT, () -> at(app.endsAt()).cancel(app, owner, 4));
+        expectFailure(CommonErrorCode.CONFLICT, () -> rules.cancel(app, owner, 3));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Status.class, names = {"CANCELLING", "ENDING_EARLY", "ENDED_EARLY"})
+    void releaseRetryDoesNotSendAnotherCommand(Status status) {
+        assertNoop(rules.cancel(snapshot(status), actor(1, null), 3), status);
+    }
+
     private static ApprovalRules at(Instant now) {
         return new ApprovalRules(Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static Snapshot snapshot(Status status) {
         return new Snapshot(10, 1, "SPEE", status, 4, DEADLINE,
-                status == Status.PENDING_L1 ? null : 2L);
+                status == Status.PENDING_L1 ? null : 2L, DEADLINE, DEADLINE.plusSeconds(7200));
     }
 
     private static Actor actor(long userId, String department, String... permissions) {

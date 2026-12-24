@@ -53,11 +53,19 @@ public final class ApprovalRules {
             throw failure(CommonErrorCode.NOT_FOUND, "申请不可访问");
         }
         // Owner retry returns the existing cancellation, even after its former deadline.
-        if (application.status() == Status.CANCELLED) {
+        if (application.status().cancellationStarted()) {
             return unchanged(application, actor.userId());
         }
         checkVersion(application, expectedVersion);
         Instant now = clock.instant();
+        if (application.status() == Status.APPROVED) {
+            // 审批截止时间在此阶段已经失效，使用实际预约区间 [start, end)。
+            if (!now.isBefore(application.endsAt())) {
+                throw failure(CommonErrorCode.CONFLICT, "预约已结束，不能取消");
+            }
+            Status next = now.isBefore(application.startsAt()) ? Status.CANCELLING : Status.ENDING_EARLY;
+            return changed(application, next, Action.CANCEL, actor.userId(), now, null, Effect.RELEASE_REQUIRED);
+        }
         requireLivePendingReview(application, now);
         return changed(application, Status.CANCELLED, Action.CANCEL, actor.userId(), now, null, Effect.NONE);
     }
@@ -131,7 +139,12 @@ public final class ApprovalRules {
 
     /** Internal vocabulary from the M2 plan; not a frozen public/remote status contract. */
     public enum Status {
-        PENDING_L1, PENDING_L2, CONFIRMING, APPROVED, REJECTED, CANCELLED, EXPIRED, CONFLICT;
+        PENDING_L1, PENDING_L2, CONFIRMING, APPROVED, REJECTED, CANCELLED, EXPIRED, CONFLICT,
+        CANCELLING, ENDING_EARLY, ENDED_EARLY;
+
+        private boolean cancellationStarted() {
+            return this == CANCELLED || this == CANCELLING || this == ENDING_EARLY || this == ENDED_EARLY;
+        }
 
         private boolean pendingReview() {
             return this == PENDING_L1 || this == PENDING_L2;
@@ -149,12 +162,14 @@ public final class ApprovalRules {
 
     /** Load from M2 persistence/history later; never deserialize this from a client. */
     public record Snapshot(long applicationId, long applicantId, String applicantDepartment,
-                           Status status, long version, Instant expiresAt, Long firstApproverId) {
+                           Status status, long version, Instant expiresAt, Long firstApproverId,
+                           Instant startsAt, Instant endsAt) {
         public Snapshot {
             if (applicationId <= 0 || applicantId <= 0 || version < 0
                     || applicantDepartment == null || applicantDepartment.isBlank()) {
                 throw new IllegalArgumentException("Invalid persisted application snapshot");
             }
+            if (!startsAt.isBefore(endsAt)) throw new IllegalArgumentException("Invalid booking interval");
             Objects.requireNonNull(status, "status");
             Objects.requireNonNull(expiresAt, "expiresAt");
             if (firstApproverId != null && firstApproverId <= 0) {

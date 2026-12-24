@@ -68,8 +68,11 @@ public class ApplicationApi {
                        @JsonIgnore String department, @JsonIgnore Long firstApprover, @JsonIgnore String fingerprint) {
         long key() { return Long.parseLong(id); }
         Snapshot snapshot() {
+            var zone = ZoneId.of("Asia/Shanghai");
+            var midnight = date.atStartOfDay(zone);
             return new Snapshot(key(), Long.parseLong(applicantId), department, status, version,
-                    expiresAt.atZone(ZoneId.of("Asia/Shanghai")).toInstant(), firstApprover);
+                    expiresAt.atZone(zone).toInstant(), firstApprover,
+                    midnight.plusHours(startHour).toInstant(), midnight.plusHours(endHour).toInstant());
         }
     }
 
@@ -232,7 +235,13 @@ public class ApplicationApi {
                 throw new BusinessException(CommonErrorCode.BAD_REQUEST);
             }
             change(app,result.to(),result.operatorId(),comment);
-            if (result.effect()==Effect.BLOCK_REQUIRED) send(app,"BLOCK");
+            if (result.effect()==Effect.BLOCK_REQUIRED) send(app,"BLOCK",app.startHour());
+            if (result.effect()==Effect.RELEASE_REQUIRED) {
+                // 在本地事务内冻结释放范围。即使重试跨整点，也必须使用原命令和原时段。
+                int first = result.to() == Status.ENDING_EARLY
+                        ? result.occurredAt().atZone(clock.getZone()).getHour() : app.startHour();
+                send(app,"RELEASE",first);
+            }
         }
         return ok(find(id,false));
     }
@@ -247,6 +256,7 @@ public class ApplicationApi {
             case PENDING_L2 -> Kind.LEVEL_ONE_APPROVED;
             case CONFIRMING -> Kind.LEVEL_TWO_APPROVED;
             case APPROVED -> Kind.CONFIRMED;
+            case CANCELLED -> app.status() == Status.CANCELLING ? Kind.RESERVATION_CANCELLED : Kind.CANCELLED;
             default -> Kind.valueOf(next.name());
         };
         var actor = operator == null ? OperationActor.system() : OperationActor.user(operator);
@@ -258,9 +268,9 @@ public class ApplicationApi {
                         "body",app.roomName()+" "+app.date()+" "+next)).toString()));
     }
 
-    private void send(Application app, String action) {
+    private void send(Application app, String action, int firstHour) {
         String ref = "m2:"+app.id()+":"+action+":"+(app.version()+1);
-        var request = new RoomBlockRequest(app.roomId(),app.date(),IntStream.range(app.startHour(),app.endHour()).boxed().toList(),
+        var request = new RoomBlockRequest(app.roomId(),app.date(),IntStream.range(firstHour,app.endHour()).boxed().toList(),
                 RoomBlockRequest.BlockAction.valueOf(action),ref);
         outbox.enqueue(new OutboxStore.Command(app.key(),action,ref,app.version()+1,json.valueToTree(request).toString()));
     }
@@ -279,7 +289,7 @@ public class ApplicationApi {
         var decision = rules.expire(app.snapshot());
         if (!decision.changed()) return;
         change(app,Status.EXPIRED,null,null);
-        if (decision.effect()==Effect.RELEASE_REQUIRED) send(app,"RELEASE");
+        if (decision.effect()==Effect.RELEASE_REQUIRED) send(app,"RELEASE",app.startHour());
     }
 
     @Scheduled(fixedDelay=2000)
@@ -296,8 +306,16 @@ public class ApplicationApi {
                     return new OutboxExecutor.Acknowledged(() -> {});
                 try {
                     var response = http.call("m1",HttpMethod.POST,"/integration/rooms/block",payload);
+                    if (!block) {
+                        // 部分释放重放时，已用完的小时仍可能标为 BLOCKED，核对本条命令的回执。
+                        if (!lease.commandId().equals(response.path("refId").asText())
+                                || !Set.of("APPLIED","ALREADY_APPLIED").contains(response.path("result").asText())) {
+                            throw new IllegalStateException("教室释放未确认");
+                        }
+                        return new OutboxExecutor.Acknowledged(() -> finishRelease(lease));
+                    }
                     boolean applied = "BLOCKED".equals(response.path("occupancyStatus").asText());
-                    return new OutboxExecutor.Acknowledged(() -> { if (block) finish(lease,applied); });
+                    return new OutboxExecutor.Acknowledged(() -> finish(lease,applied));
                 } catch (HttpClientErrorException error) {
                     if (!block || !Set.of(404,409).contains(error.getStatusCode().value())) throw error;
                     return new OutboxExecutor.Acknowledged(() -> finish(lease,false));
@@ -305,6 +323,14 @@ public class ApplicationApi {
             });
             if (result==OutboxExecutor.Outcome.EMPTY || result==OutboxExecutor.Outcome.STORE_UNAVAILABLE) break;
         }
+    }
+
+    private void finishRelease(OutboxStore.Lease lease) {
+        var app = find(lease.applicationId(),true);
+        if (app.version()!=lease.aggregateVersion()) return;
+        if (app.status()==Status.CANCELLING) change(app,Status.CANCELLED,null,null);
+        else if (app.status()==Status.ENDING_EARLY) change(app,Status.ENDED_EARLY,null,null);
+        // 超时补偿的 RELEASE 保留 EXPIRED 终态。
     }
 
     private void finish(OutboxStore.Lease lease,boolean applied) {
