@@ -11,11 +11,15 @@
 
 `snapshots/m1-openapi.json`、`snapshots/m2-openapi.json`、`snapshots/m3-openapi.json`
 
-快照覆盖登录、跨服务调用、M1 座位查询及 M2 整室申请取消。服务内部路径不带网关前缀。完整业务接口与授权边界见[后端接入说明](../backend.md)。变更前先改快照，之后用 [CI 联调](../../services/tests/backend_flow.py)验证实际请求和响应。
+快照覆盖登录、跨服务调用、M1 座位查询与提前离开及 M2 整室申请取消。服务内部路径不带网关前缀。完整业务接口与授权边界见[后端接入说明](../backend.md)。变更前先改快照，之后用 [CI 联调](../../services/tests/backend_flow.py)验证实际请求和响应。
 
 ## M1 座位图查询（R1-01、RX-01、RX-02）
 
 `GET /api/m1/rooms/{roomId}/seats` 默认只列可约座位。前端选座图同时传入 `date`、`startHour`、`endHour` 和 `includeUnavailable=true`，按编号显示所有匹配的启用座位。不可选座位带有 `unavailableReason`，取值为 `RESERVED`（已预约）、`ROOM_BLOCKED`（整室占用）或 `MAINTENANCE`（维修下架）。可选座位省略该字段。座位图不返回占用人、申请号或工单号。
+
+## 学生提前离开（R1-08）
+
+本人调用 `POST /api/m1/reservations/{id}/checkout`，无需请求体。成功返回原预约时段、签到和离开时间及已完成状态。详见[提前离开规则](../backend.md#学生提前离开r1-0869)。
 
 ## 首批已定契约（common/contract 中的 DTO）
 

@@ -29,6 +29,7 @@ export interface Booking extends Slot {
   status: number
   cancelReason?: string
   checkinTime?: string
+  checkoutTime?: string
 }
 export interface Config {
   configKey: string
@@ -130,6 +131,8 @@ export const stamp = (time?: string) => time?.replace('T', ' ').slice(0, 16)
 export const campusTime = (ms = Date.now()) => new Date(ms + 8 * 3600000).toISOString().slice(0, 19)
 export const day = (offset = 0) => campusTime(Date.now() + offset * 86400000).slice(0, 10)
 export const instant = (slot: Slot) => Date.parse(slot.date + 'T' + hour(slot.startHour) + ':00+08:00')
+export const canCheckout = (booking: Booking, now = Date.now()) =>
+  booking.status === 1 && now < instant({ ...booking, startHour: booking.endHour })
 export const hours = Array.from({ length: 25 }, (_, i) => i)
 export function nextSlot(): Slot {
   const next = Math.max(8, Number(campusTime().slice(11, 13)) + 1)

@@ -20,13 +20,14 @@ public record ReservationResponse(
         Integer endHour,
         Integer status,
         LocalDateTime checkinTime,
+        LocalDateTime checkoutTime,
         String cancelReason,
         LocalDateTime createdAt) {
 
     public static ReservationResponse from(Booking booking, String roomName, String seatNo) {
         return new ReservationResponse(booking.getId(), booking.getSeatId(), booking.getRoomId(),
                 roomName, seatNo, booking.getDate(), booking.getStartHour(), booking.getEndHour(),
-                booking.getStatus(), booking.getCheckinTime(), booking.getCancelReason(),
+                booking.getStatus(), booking.getCheckinTime(), booking.getCheckoutTime(), booking.getCancelReason(),
                 booking.getCreatedAt());
     }
 }

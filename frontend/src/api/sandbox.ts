@@ -2,6 +2,8 @@
 import { reactive } from 'vue'
 import {
   campusTime,
+  canCheckout,
+  type Booking,
   instant,
   releaseAction,
   overlap,
@@ -49,6 +51,17 @@ function room(id: number) {
   requireThat(found, '教室已停用')
   return found
 }
+// 与 M1 一致，提前离开后仅保留已过去的整小时占用。
+function bookingHours(b: Booking) {
+  if (b.status === 3) return 0
+  if (!b.checkoutTime) return b.endHour - b.startHour
+  const elapsed = Date.parse(b.checkoutTime + '+08:00') - instant(b)
+  return Math.max(0, Math.floor(elapsed / 3600000))
+}
+function occupies(b: Booking, slot: Slot) {
+  const hours = bookingHours(b)
+  return hours > 0 && overlap({ ...b, endHour: b.startHour + hours }, slot)
+}
 export function unavailable(roomId: number, slot: Slot, seatId?: number) {
   if (
     db.orders.some(
@@ -58,8 +71,7 @@ export function unavailable(roomId: number, slot: Slot, seatId?: number) {
     return '维修下架'
   if (db.applications.some((a) => a.roomId === roomId && a.status === 'APPROVED' && overlap(a, slot)))
     return '整室占用'
-  if (seatId && db.bookings.some((b) => b.seatId === seatId && b.status !== 3 && overlap(b, slot)))
-    return '已预约'
+  if (seatId && db.bookings.some((b) => b.seatId === seatId && occupies(b, slot))) return '已预约'
   return ''
 }
 function cancel(reason: string, roomId: number, seatId?: number) {
@@ -254,6 +266,16 @@ export const local: Api = {
     save()
     return b
   },
+  async checkout(id) {
+    const b = own(id)
+    if (b.checkoutTime) return copy(b)
+    const now = Date.now()
+    requireThat(canCheckout(b, now), '仅已签到且未结束的预约可以提前离开')
+    b.status = 2
+    b.checkoutTime = campusTime(now)
+    save()
+    return copy(b)
+  },
   async repeat(id, date) {
     const { seatId, startHour, endHour } = own(id)
     return place(seatId, { date, startHour, endHour })
@@ -335,8 +357,7 @@ export const local: Api = {
       0,
     )
     const occupiedHours = rows.reduce(
-      (n, b) =>
-        n + (b.status === 3 || !seats.some((s) => s.id === b.seatId) ? 0 : b.endHour - b.startHour),
+      (n, b) => n + (seats.some((s) => s.id === b.seatId) ? bookingHours(b) : 0),
       0,
     )
     const count = (status: number) => rows.filter((b) => b.status === status).length
@@ -449,7 +470,7 @@ export const local: Api = {
       else {
         const conflict =
           unavailable(a.roomId, a) ||
-          db.bookings.some((b) => b.roomId === a.roomId && b.status !== 3 && overlap(b, a)) ||
+          db.bookings.some((b) => b.roomId === a.roomId && occupies(b, a)) ||
           !within(room(a.roomId), a)
         a.status = conflict ? 'CONFLICT' : 'APPROVED'
       }

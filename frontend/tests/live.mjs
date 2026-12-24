@@ -23,6 +23,22 @@ const login = async (name) => {
 }
 
 try {
+  // mail_flow.py 已用动态码签入一笔尚未开始的预约。
+  const signed = await login('ci-b')
+  await link(signed, '我的预约')
+  const record = signed.locator('article').filter({ hasText: 'CI-Notice' })
+  await expect(record).toContainText('已签到')
+  await button(record, '提前离开').click()
+  await button(signed, '确认提前离开').click()
+  await expect(record).toContainText('已完成')
+  await link(signed, '座位预约')
+  await link(signed, '我的预约')
+  await button(signed, '已完成').click()
+  await expect(record).toContainText('提前离开')
+  await expect(button(record, '提前离开')).toHaveCount(0)
+  await signed.close()
+  console.log('动态码签到后提前离开、完成记录持久化通过')
+
   const a = await login('admin')
   await link(a, '管理中心')
   const inventory = a.locator('article').filter({ hasText: 'HGX206' })
