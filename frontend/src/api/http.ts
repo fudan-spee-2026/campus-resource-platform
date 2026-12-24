@@ -107,6 +107,7 @@ export const http = {
     request<Booking>('/m1/reservations', 'POST', { seatId, ...slot }),
   bookings: () => request<Booking[]>('/m1/reservations'),
   cancel: (id: number) => request<Booking>('/m1/reservations/' + id, 'DELETE'),
+  checkout: (id: number) => request<Booking>('/m1/reservations/' + id + '/checkout', 'POST'),
   repeat: (id: number, date: string) =>
     request<Booking>('/m1/reservations/' + id + '/repeat', 'POST', { date }),
   checkin: (code: string) => request<void>('/m1/checkins', 'POST', { code }),

@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ScanLine, CalendarDays, RotateCw } from '@lucide/vue'
 import { api, useTask, notify } from '../api'
-import { bookingLabels, cancelReasons, day, instant, range, stamp, type Booking } from '../model'
+import {
+  bookingLabels,
+  canCheckout,
+  cancelReasons,
+  day,
+  instant,
+  range,
+  stamp,
+  type Booking,
+} from '../model'
 import Modal from '../components/Modal.vue'
 const items = ref<Booking[]>([])
 const filter = ref(-1)
@@ -25,7 +34,13 @@ function load() {
     items.value = await api.bookings()
   })
 }
-onMounted(load)
+const now = ref(Date.now())
+let timer: number
+onMounted(() => {
+  load()
+  timer = window.setInterval(() => (now.value = Date.now()), 1000)
+})
+onUnmounted(() => window.clearInterval(timer))
 function open(name: string, b?: Booking) {
   error.value = ''
   active.value = b
@@ -36,6 +51,7 @@ function open(name: string, b?: Booking) {
 function confirm() {
   run(async () => {
     if (action.value === '取消预约') await api.cancel(active.value!.id)
+    else if (action.value === '提前离开') await api.checkout(active.value!.id)
     else if (action.value === '再次预约') {
       if (instant({ ...active.value!, date: date.value }) <= Date.now())
         throw new Error('请选择未来的时段')
@@ -80,19 +96,19 @@ function closeDialog() {
           <small :class="{ muted: b.status > 1 }">{{ bookingLabels[b.status] }}</small>
         </h3>
         <p>
-          {{ b.date }}　{{ range(b) }}　{{
-            b.cancelReason ? cancelReasons[b.cancelReason] || b.cancelReason : stamp(b.checkinTime)
-          }}
+          {{ b.date }}　{{ range(b) }}
+          <template v-if="b.cancelReason"
+            >　{{ cancelReasons[b.cancelReason] || b.cancelReason }}</template
+          >
+          <template v-if="b.checkinTime">　签到 {{ stamp(b.checkinTime) }}</template>
+          <template v-if="b.checkoutTime">　提前离开 {{ stamp(b.checkoutTime) }}</template>
         </p>
       </div>
       <div class="actions">
-        <button
-          class="text danger"
-          v-if="!b.status && instant(b) > Date.now()"
-          @click="open('取消预约', b)"
-        >
+        <button class="text danger" v-if="!b.status && instant(b) > now" @click="open('取消预约', b)">
           取消预约
         </button>
+        <button v-if="canCheckout(b, now)" class="text" @click="open('提前离开', b)">提前离开</button>
         <button class="outline" @click="open('再次预约', b)">再次预约</button>
       </div>
     </article>
@@ -104,7 +120,7 @@ function closeDialog() {
     <form class="stack" @submit.prevent="confirm">
       <div v-if="active" class="inset">
         {{ active.roomName }} · {{ active.seatNo }} 号座位
-        <p>{{ action === '取消预约' ? active.date : '' }} {{ range(active) }}</p>
+        <p>{{ action === '再次预约' ? '' : active.date }} {{ range(active) }}</p>
       </div>
       <label v-if="action === '再次预约'"
         >预约日期<input type="date" :min="day()" required v-model="date"
@@ -119,6 +135,9 @@ function closeDialog() {
           v-model.trim="code"
       /></label>
       <p v-if="action === '取消预约'">取消后座位将立即释放。</p>
+      <p v-if="action === '提前离开'">
+        确认后，本次预约将标记为已完成，剩余时段会立即释放。提前离开不计违约。
+      </p>
       <button class="primary" :disabled="busy">确认{{ action }}</button>
     </form>
   </Modal>

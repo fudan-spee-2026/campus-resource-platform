@@ -31,6 +31,7 @@ M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清�
 | R1-05 | 开始后 15 分钟未签到自动取消、记录违约 | 任务书附件1 | M1 BookingJobs 超时清退、违约与通知同事务 | BookingLifecycleTest | 已实现 |
 | R1-06 | 历史预约查询、再次预约时按目标日期复核本人时段冲突 | 任务书附件1、#52 | M1 ReservationController、ReservationService.repeat | ReservationApiTest、campus.spec.ts、CI 重建后查历史 | 已实现 |
 | R1-07 | 预约与座位利用统计 | 任务书附件1 | M1 StatsController，按当前启用座位和开放时间折算容量 | StatsApiTest、BookingLifecycleTest | 已实现 |
+| R1-08 | 学生签到后可提前离开，保留签到及离开时间，释放剩余占用，计为已完成 | #69 | M1 ReservationService.checkout、V7、前端 Bookings | EarlyCheckoutTest、campus.spec.ts、live.mjs | 已实现 |
 | RD-01 | 教室管理（登记/停用/开放时间/院系） | 分工方案 | D Space、M2 SpaceDirectory、M1 RoomProjection | IdentityDatabaseTest、RoomSeatApiTest、跨服务验收 | 已实现 |
 | RD-02 | 座位管理（登记/停用/插座标记） | 分工方案 | M1 SeatService、AdminController | RoomSeatApiTest、跨服务验收 | 已实现 |
 | R2-01 | 整教室预约申请（教室/时间/用途） | 任务书 | M2 ApplicationApi、ApplicationRules | ApplicationRulesTest、跨服务验收 | 已实现 |

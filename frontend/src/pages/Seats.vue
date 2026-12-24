@@ -289,7 +289,7 @@ function showConfirmation() {
       <h3>{{ room.name }} · {{ selected.seatNo }} 号座位</h3>
       <span>{{ slot.date }}　{{ range(slot) }}</span>
     </div>
-    <p>到达教室后，请在「我的预约」输入签到码。若行程有变，请在开始前取消预约。</p>
+    <p>到达教室后，请在「我的预约」输入签到码。未签到可在开始前取消预约，签到后可选择提前离开。</p>
     <button class="primary" @click="reserve" :disabled="sending">确认预约</button>
   </Modal>
 </template>
