@@ -97,7 +97,7 @@ campus-resource-platform/
 ├── deploy/                         # 部署相关
 │   ├── compose.local.yml           # 本地 MySQL 等依赖
 │   ├── README.md                   # CI/CD 接入与回退
-│   ├── pull/                       # 服务器拉取程序、测试验签公钥、systemd 单元与运维清单
+│   ├── pull/                       # 拉取、回传、验签公钥、systemd 单元与运维清单
 │   ├── bin/                        # 打包、静态资源与网关验收、安装
 │   ├── Dockerfile.runtime          # 封装已验证的 JAR
 │   ├── server.env.example          # 服务器空白配置
@@ -118,6 +118,7 @@ campus-resource-platform/
 └── .github/
     └── workflows/
         ├── ci.yml                  # 前后端验证、整栈验收、测试与生产签发
+        ├── cd.yml                  # 独立验签、部署登记与服务器回执
         └── deploy-prod.yml         # 生产标签和审批规则检查
 ```
 
