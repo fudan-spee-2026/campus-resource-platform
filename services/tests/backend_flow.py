@@ -128,6 +128,10 @@ def run():
     check_map("ROOM_BLOCKED")
     assert len(call(seats + f"?date={day}&startHour=12&endHour=13", student)) == 2
     assert len(call("m2/applications/" + app["id"] + "/history", student)) == 4
+    cancel = "m2/applications/" + app["id"] + "/cancel"
+    call(cancel, second, {"expectedVersion": 3}, expected=404)
+    call(cancel, student, {"expectedVersion": 2}, expected=409)
+    check_map("ROOM_BLOCKED")
     print("幂等申请、越权拒绝、两级审批、整室占用与相邻时段通过")
 
 

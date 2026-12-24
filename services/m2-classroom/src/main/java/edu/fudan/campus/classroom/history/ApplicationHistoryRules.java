@@ -18,7 +18,7 @@ import java.util.UUID;
 /** Immutable history facts from an already validated business decision; never an authorization API. */
 public final class ApplicationHistoryRules {
     private static final Set<String> STATES = Set.of("PENDING_L1", "PENDING_L2", "CONFIRMING", "APPROVED",
-            "REJECTED", "CANCELLED", "EXPIRED", "CONFLICT");
+            "REJECTED", "CANCELLED", "EXPIRED", "CONFLICT", "CANCELLING", "ENDING_EARLY", "ENDED_EARLY");
     private final Clock clock;
 
     public ApplicationHistoryRules(Clock clock) { this.clock = Objects.requireNonNull(clock, "clock"); }
@@ -93,6 +93,8 @@ public final class ApplicationHistoryRules {
     public enum Kind {
         SUBMITTED("PENDING_L1", false), LEVEL_ONE_APPROVED("PENDING_L2", false),
         LEVEL_TWO_APPROVED("CONFIRMING", false), REJECTED("REJECTED", false), CANCELLED("CANCELLED", false),
+        CANCELLING("CANCELLING", false), ENDING_EARLY("ENDING_EARLY", false),
+        RESERVATION_CANCELLED("CANCELLED", true), ENDED_EARLY("ENDED_EARLY", true),
         EXPIRED("EXPIRED", true), CONFIRMED("APPROVED", true), CONFLICT("CONFLICT", true), NOOP(null, false);
         private final String target;
         private final boolean system;

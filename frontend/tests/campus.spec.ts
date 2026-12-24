@@ -330,3 +330,66 @@ test('我的已办区分个人决定与最终结果，筛选和时间线均只�
   await expect(page.locator('.history section b')).toHaveText(['提交申请', '初审通过', '复审驳回'])
   await expect(page.locator('.history .detail')).toHaveText(['院系同意', '请调整时间'])
 })
+
+for (const [time, label] of [
+  ['13:59', '开始前可以取消预约并重新选座'],
+  ['14:30', '使用中可提前结束并释放剩余时段'],
+  ['16:00', '到达结束时间后不可再操作'],
+]) {
+  test(label, async ({ page }) => {
+    const { click, go, profile, slot, seat } = ui(page)
+    await go('教室申请')
+    await click('新建申请')
+    await slot()
+    await page.getByLabel('申请用途').fill('教室使用时间边界')
+    await click('提交申请')
+    for (const role of ['初审员', '复审员']) {
+      await profile(role)
+      await go('教室申请')
+      await click('通过')
+      await click('确认通过申请')
+      await expect(page.locator('article')).toHaveCount(0)
+    }
+    await page.clock.setFixedTime(new Date(`2026-12-21T${time}:00+08:00`))
+    await profile('学生')
+    await go('教室申请')
+    await expect(page.locator('article')).toContainText('已通过')
+    if (time === '13:59') {
+      await click('取消预约')
+      await click('关闭')
+      await expect(page.locator('article')).toContainText('已通过')
+      await click('取消预约')
+      await click('确认取消预约')
+      await expect(page.locator('article')).toContainText('已撤销')
+      await click('审批记录')
+      await expect(page.locator('.history section b')).toHaveText([
+        '提交申请',
+        '初审通过',
+        '复审通过',
+        '教室占用已确认',
+        '申请人取消预约',
+        '预约已取消，座位已释放',
+      ])
+      await click('关闭')
+      await go('座位预约')
+      await slot()
+      await expect(seat('01')).toBeEnabled()
+      return
+    }
+    await expect(page.getByRole('button', { name: '取消预约' })).toHaveCount(0)
+    if (time === '16:00') {
+      await expect(page.getByRole('button', { name: '提前结束' })).toHaveCount(0)
+      return
+    }
+    await click('提前结束')
+    await click('确认提前结束')
+    await expect(page.locator('article')).toContainText('已提前结束')
+    await click('审批记录')
+    await expect(page.locator('.history')).toContainText('剩余时段已释放')
+    await click('关闭')
+    await go('座位预约')
+    await page.getByLabel('开始时间').selectOption('15')
+    await page.getByLabel('结束时间').selectOption('16')
+    await expect(seat('01')).toBeEnabled()
+  })
+}

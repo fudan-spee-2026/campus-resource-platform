@@ -7,7 +7,7 @@
   "paths": {
     "/integration/rooms/block": {
       "post": {
-        "summary": "M2 整室 BLOCK / RELEASE，refId 幂等，时段为左闭右开整小时格",
+        "summary": "M2 整室 BLOCK / RELEASE，refId 幂等，时段为左闭右开整小时格。提前结束仅释放本申请当前及后续小时格",
         "security": [
           {
             "service": []

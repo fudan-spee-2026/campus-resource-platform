@@ -8,6 +8,10 @@ const events: Record<string, string> = {
   LEVEL_TWO_APPROVED: '复审通过',
   CONFIRMED: '教室占用已确认',
   CANCELLED: '申请人撤销',
+  CANCELLING: '申请人取消预约',
+  ENDING_EARLY: '申请人提前结束使用',
+  RESERVATION_CANCELLED: '预约已取消，座位已释放',
+  ENDED_EARLY: '使用已结束，剩余时段已释放',
   EXPIRED: '超时自动撤销',
   CONFLICT: '教室占用冲突',
 }
