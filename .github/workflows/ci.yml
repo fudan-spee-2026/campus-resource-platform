@@ -35,7 +35,7 @@ jobs:
           docker compose version
           shellcheck deploy/bin/*.sh deploy/mysql/init-server.sh
           python3 -B -m unittest discover -s deploy/pull -v
-          systemd-analyze --man=no verify deploy/pull/campus-pull@.{service,timer}
+          systemd-analyze --man=no verify deploy/pull/campus-{pull,report}@.{service,timer}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
