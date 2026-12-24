@@ -12,6 +12,7 @@ export interface Seat {
   roomId: number
   seatNo: string
   hasPower: boolean
+  unavailableReason?: 'RESERVED' | 'ROOM_BLOCKED' | 'MAINTENANCE'
   status: number
 }
 export interface Slot {

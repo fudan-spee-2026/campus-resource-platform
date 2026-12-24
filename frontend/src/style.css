@@ -577,9 +577,9 @@ main.shell {
 }
 .legend .taken,
 .seat:disabled {
-  background: #edf0f5;
-  border-color: #dce2eb;
-  color: #96a3b7;
+  background: #e5e9ef;
+  border-color: #c3cbd7;
+  color: #58677d;
 }
 .bolt.lucide {
   fill: #ffb32c;

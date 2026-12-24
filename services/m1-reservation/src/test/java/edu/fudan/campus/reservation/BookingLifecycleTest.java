@@ -27,6 +27,44 @@ class BookingLifecycleTest extends M1ApiTestBase {
     }
 
     @Test
+    void seatMapKeepsNumbersAcrossReservationsAndRoomBlocks() {
+        long room = createRoom("Map", "08:00", "22:00");
+        long first = addSeat(room, "001", true);
+        long second = addSeat(room, "002", false);
+        String path = "/rooms/" + room + "/seats";
+        String slot = path + "?date=" + day + "&startHour=10&endHour=12";
+        String map = slot + "&includeUnavailable=true";
+        assertEquals(400, get(path + "?includeUnavailable=true", "101").getStatusCode().value());
+
+        // 仅部分时间重叠也要标灰，原查询仍只列可约座位。
+        assertEquals(201, book("101", first, day.toString(), 9, 11).getStatusCode().value());
+        var rows = get(map, "102").getBody().path("data");
+        assertEquals(2, rows.size());
+        assertEquals(first, rows.get(0).path("id").asLong());
+        assertEquals("RESERVED", rows.get(0).path("unavailableReason").asText());
+        assertEquals(second, rows.get(1).path("id").asLong());
+        assertFalse(rows.get(1).has("unavailableReason"));
+        assertEquals(1, get(slot, "102").getBody().path("data").size());
+        assertEquals(1, get(map + "&hasPower=true", "102").getBody().path("data").size());
+
+        String later = path + "?date=" + day + "&startHour=11&endHour=12";
+        assertFalse(get(later + "&includeUnavailable=true", "102").getBody().at("/data/0").has("unavailableReason"));
+        for (String action : new String[]{"BLOCK", "RELEASE"}) {
+            assertEquals(0, code(post("/integration/rooms/block", "svc-m2", """
+                    {"roomId":%d,"date":"%s","hourSlots":[11],"action":"%s","refId":"m2:70:%s:2"}
+                    """.formatted(room, day, action, action))));
+            var mapped = get(later + "&includeUnavailable=true", "102").getBody().path("data");
+            assertEquals(2, mapped.size());
+            boolean blocked = action.equals("BLOCK");
+            assertEquals(blocked ? 0 : 2, get(later, "102").getBody().path("data").size());
+            for (var seat : mapped) {
+                if (blocked) assertEquals("ROOM_BLOCKED", seat.path("unavailableReason").asText());
+                else assertFalse(seat.has("unavailableReason"));
+            }
+        }
+    }
+
+    @Test
     void fractionalHoursNeverReserveOrOccupy() {
         long room = createRoom("Strict", "08:00", "22:00");
         long seat = addSeat(room, "01", false);
@@ -196,7 +234,14 @@ class BookingLifecycleTest extends M1ApiTestBase {
             assertEquals(0,code(post("/integration/rooms/off-shelf","svc-m3","""
                 {"roomId":%d,"workOrderId":"%s","action":"%s"}
                 """.formatted(room,args[0],args[1]))));
-            if (!op.equals("2:RESTORE")) assertEquals(409,book("101",seat,day.toString(),9,10).getStatusCode().value());
+            var rows = get("/rooms/" + room + "/seats?date=" + day
+                    + "&startHour=9&endHour=10&includeUnavailable=true", "101").getBody().path("data");
+            assertEquals(1, rows.size());
+            assertEquals(seat, rows.get(0).path("id").asLong());
+            if (!op.equals("2:RESTORE")) {
+                assertEquals("MAINTENANCE", rows.get(0).path("unavailableReason").asText());
+                assertEquals(409, book("101", seat, day.toString(), 9, 10).getStatusCode().value());
+            } else assertFalse(rows.get(0).has("unavailableReason"));
         }
         assertEquals(201,book("101",seat,day.toString(),9,10).getStatusCode().value());
     }

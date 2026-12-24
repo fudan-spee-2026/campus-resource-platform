@@ -2,7 +2,7 @@ package edu.fudan.campus.reservation.service;
 import edu.fudan.campus.reservation.entity.*;
 import edu.fudan.campus.reservation.mapper.*;
 import edu.fudan.campus.reservation.dto.*;
-import edu.fudan.campus.reservation.service.*;
+import edu.fudan.campus.reservation.dto.SeatResponse.UnavailableReason;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import edu.fudan.campus.common.exception.BusinessException;
@@ -10,8 +10,11 @@ import edu.fudan.campus.common.exception.CommonErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 座位管理（RD-02）与座位查询（R1-01 的筛选部分；时段可用性见 SeatController 查询参数）。
@@ -37,32 +40,47 @@ public class SeatService {
      *
      * @param hasPower null=全部；true=仅有插座；false=仅无插座
      */
-    public List<SeatResponse> listSeats(Long roomId, Boolean hasPower, java.time.LocalDate date,
-                                         Integer startHour, Integer endHour) {
+    public List<SeatResponse> listSeats(Long roomId, Boolean hasPower, LocalDate date,
+                                         Integer startHour, Integer endHour, boolean includeUnavailable) {
         Room room = roomService.requireEnabledRoom(roomId);
         var actor = edu.fudan.campus.common.security.Actor.current();
         if (!actor.canBook(room.getDepartment()) && !actor.has("seat:manage"))
             throw new BusinessException(CommonErrorCode.FORBIDDEN);
-        java.util.Set<Long> busy = new java.util.HashSet<>();
-        if (date != null || startHour != null || endHour != null) {
-            if (date == null || startHour == null || endHour == null) throw new BusinessException(CommonErrorCode.BAD_REQUEST);
+        boolean timed = date != null || startHour != null || endHour != null;
+        if (timed || includeUnavailable) {
+            if (date == null || startHour == null || endHour == null)
+                throw new BusinessException(CommonErrorCode.BAD_REQUEST);
             reservationService.validateHours(room, date, startHour, endHour);
-            if (db.queryForObject("""
-                    SELECT EXISTS(SELECT 1 FROM room_allocation_fact WHERE room_id=? AND date=? AND state='BLOCKED'
-                    AND hour_slot>=? AND hour_slot<?)
-                    """, Boolean.class, roomId, date, startHour, endHour)) return List.of();
+        }
+
+        UnavailableReason roomReason = roomRestriction(roomId, date, startHour, endHour);
+        if (roomReason != null && !includeUnavailable) return List.of();
+        Set<Long> busy = new HashSet<>();
+        if (timed && roomReason == null) {
             busy.addAll(db.queryForList("""
                     SELECT seat_id FROM seat_occupation WHERE room_id=? AND date=? AND hour_slot>=? AND hour_slot<?
                     """, Long.class, roomId, date, startHour, endHour));
         }
-        if (db.queryForObject("SELECT EXISTS(SELECT 1 FROM repair_off_shelf WHERE room_id=? AND state=0)",
-                Boolean.class, roomId)) return List.of();
         return seatMapper.selectList(new LambdaQueryWrapper<Seat>()
                         .eq(Seat::getRoomId, roomId)
                         .eq(Seat::getStatus, Seat.STATUS_ENABLED)
                         .eq(hasPower != null, Seat::getHasPower, hasPower)
                         .orderByAsc(Seat::getSeatNo))
-                .stream().filter(seat -> !busy.contains(seat.getId())).map(SeatResponse::from).toList();
+                .stream()
+                .map(seat -> SeatResponse.from(seat, busy.contains(seat.getId())
+                        ? UnavailableReason.RESERVED : roomReason))
+                .filter(seat -> includeUnavailable || seat.unavailableReason() == null)
+                .toList();
+    }
+
+    private UnavailableReason roomRestriction(Long roomId, LocalDate date, Integer startHour, Integer endHour) {
+        if (db.queryForObject("SELECT EXISTS(SELECT 1 FROM repair_off_shelf WHERE room_id=? AND state=0)",
+                Boolean.class, roomId)) return UnavailableReason.MAINTENANCE;
+        if (date != null && db.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM room_allocation_fact WHERE room_id=? AND date=? AND state='BLOCKED'
+                AND hour_slot>=? AND hour_slot<?)
+                """, Boolean.class, roomId, date, startHour, endHour)) return UnavailableReason.ROOM_BLOCKED;
+        return null;
     }
 
     /** 管理列表保留已停用、维修和被占用的座位。 */

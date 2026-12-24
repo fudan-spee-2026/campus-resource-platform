@@ -48,14 +48,17 @@ const visible = computed(() => seats.value[room.value?.id] || [])
 function blocked(r: Room) {
   if (!within(r, slot.value)) return '非开放时段'
   if (r.department && r.department !== identity.value?.user.departmentCode) return '限' + r.department
-  return sandbox?.unavailable(r.id, slot.value) || ''
+  return ''
+}
+const reasons = { RESERVED: '已预约', ROOM_BLOCKED: '整室占用', MAINTENANCE: '维修下架' }
+function roomHold(r: Room) {
+  if (sandbox) return sandbox.unavailable(r.id, slot.value)
+  const code = seats.value[r.id]?.[0]?.unavailableReason
+  return code && code !== 'RESERVED' ? reasons[code] : ''
 }
 function reason(s: Seat) {
-  return (
-    (power.value && !s.hasPower ? '无插座' : '') ||
-    sandbox?.unavailable(s.roomId, slot.value, s.id) ||
-    ''
-  )
+  if (s.unavailableReason) return reasons[s.unavailableReason] || '不可选'
+  return sandbox?.unavailable(s.roomId, slot.value, s.id) || (power.value && !s.hasPower ? '无插座' : '')
 }
 function count(r: Room) {
   return seats.value[r.id]?.filter((s) => !reason(s)).length
@@ -184,7 +187,9 @@ function showConfirmation() {
           <span class="room-title"
             ><b>{{ r.name }}</b>
             <span class="row meta"
-              ><span v-if="blocked(r)" class="muted">{{ blocked(r) }}</span>
+              ><span v-if="blocked(r) || roomHold(r)" class="muted">{{
+                blocked(r) || roomHold(r)
+              }}</span>
               <span v-else-if="demo" :class="count(r) ? 'green' : 'muted'"
                 >余 {{ count(r) }} / {{ seats[r.id]?.length }} 座</span
               >
@@ -207,19 +212,21 @@ function showConfirmation() {
         </div>
         <div class="legend row">
           <span><i />{{ demo ? '可预约' : '可选' }}</span
-          ><span><i class="chosen" />已选</span><span v-if="demo"><i class="taken" />已预约</span
+          ><span><i class="chosen" />已选</span><span><i class="taken" />不可选</span
           ><span><Zap class="bolt" />有插座</span>
         </div>
       </div>
-      <p v-if="!demo" class="hint row">
-        <Info />仅列出所选时段的可用座位，按编号排列。提交时会再次检查余量。
+      <p v-if="visible.length && !invalid && !blocked(room)" class="hint row">
+        <Info />
+        <template v-if="roomHold(room)">{{ roomHold(room) }}，本教室暂不可预约。</template>
+        <template v-else>已预约的座位显示为灰色，提交时会再次检查是否可约。</template>
       </p>
       <div class="empty" v-if="seatError || blocked(room) || !visible.length || invalid">
         {{
           seatError ||
           invalid ||
           blocked(room) ||
-          (busy || !seats[room.id] ? '正在加载…' : '暂无可选座位')
+          (busy || !seats[room.id] ? '正在加载…' : '暂无启用座位')
         }}
       </div>
       <div v-else class="plan">
@@ -232,7 +239,9 @@ function showConfirmation() {
             :class="{ chosen: selected?.id === s.id, filtered: power && !s.hasPower }"
             :disabled="!!reason(s)"
             :title="reason(s) || s.seatNo + ' 号座位'"
-            :aria-label="s.seatNo + ' 号座位' + (s.hasPower ? ' 有插座' : '') + reason(s)"
+            :aria-label="
+              [s.seatNo + ' 号座位', s.hasPower ? '有插座' : '', reason(s)].filter(Boolean).join(' ')
+            "
             :aria-pressed="selected?.id === s.id"
             @click="selected = selected?.id === s.id ? undefined : s"
           >
@@ -242,7 +251,9 @@ function showConfirmation() {
             />
           </button>
         </div>
-        <p v-if="!count(room)" class="hint">当前条件下没有可选座位，请更换时段或自习室。</p>
+        <p v-if="!roomHold(room) && !count(room)" class="hint">
+          当前条件下没有可选座位，请更换时段或自习室。
+        </p>
       </div>
       <div class="row spread summary">
         <div>

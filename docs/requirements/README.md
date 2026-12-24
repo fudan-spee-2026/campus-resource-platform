@@ -22,7 +22,7 @@ M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清�
 
 | 需求 ID | 描述 | 来源 | 实现位置 | 验证方式 | 状态 |
 |---|---|---|---|---|---|
-| R1-01 | 自习室及座位查询、条件筛选 | 任务书附件1 | M1 RoomService、SeatService 楼栋/院系/电源/时段 | RoomSeatApiTest、BookingLifecycleTest | 已实现 |
+| R1-01 | 自习室及座位查询、条件筛选，已预约、整室占用和维修中的座位置灰不可选 | 任务书附件1 | M1 RoomService、SeatService、前端 Seats.vue | RoomSeatApiTest、BookingLifecycleTest、gateway.spec.ts、campus.spec.ts、live.mjs | 已实现 |
 | R1-02 | 整点预约，单次默认最多 4 小时可调。同一用户在重叠时段只能占一个座位，跨教室同样生效 | 任务书附件1、#52 | M1 ReservationService、教室行锁、座位与用户小时唯一约束 | ReservationApiTest、BookingLifecycleTest、UserOccupationMigrationTest、前端 live.mjs | 已实现 |
 | R1-03 | 动态签到码生成与学生签到 | 任务书附件1 | M1 CheckinService 动态码与签到窗口 | CheckinApiTest | 已实现 |
 | R1-04 | 预约前 15 分钟 / 开始后 10 分钟提醒 | 任务书附件1 | M1 BookingJobs 到期扫描，M3 MailQueue | BookingLifecycleTest、WorkOrderDispatchMySqlTest | 已实现 |

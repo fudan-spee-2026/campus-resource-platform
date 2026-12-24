@@ -34,14 +34,21 @@ test('生产构建走网关，预约冲突不回退演示，401 退出登录', a
     if (path === '/api/m1/rooms/1/seats') {
       expect(Object.fromEntries(new URL(req.url()).searchParams)).toEqual({
         date: '2026-12-21',
+        includeUnavailable: 'true',
         startHour: '10',
         endHour: '12',
       })
-      return ok(
-        calls.includes('/api/m1/reservations')
-          ? []
-          : [{ id: 9, roomId: 1, seatNo: '009', status: 1, hasPower: true }],
-      )
+      return ok([
+        { id: 8, roomId: 1, seatNo: '008', status: 1, hasPower: false, unavailableReason: 'RESERVED' },
+        {
+          id: 9,
+          roomId: 1,
+          seatNo: '009',
+          status: 1,
+          hasPower: true,
+          unavailableReason: calls.includes('/api/m1/reservations') ? 'RESERVED' : undefined,
+        },
+      ])
     }
     if (path === '/api/m1/reservations' && req.method() === 'POST') {
       expect(req.postDataJSON()).toEqual({ seatId: 9, date: '2026-12-21', startHour: 10, endHour: 12 })
@@ -55,11 +62,19 @@ test('生产构建走网关，预约冲突不回退演示，401 退出登录', a
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page.getByText('演示模式')).toHaveCount(0)
   await expect(page.getByRole('link', { name: '管理中心' })).toHaveCount(0)
+  const seats = page.locator('button.seat')
+  await expect(seats).toHaveText(['008', '009'])
+  await expect(seats.first()).toBeDisabled()
+  await expect(seats.first()).toHaveAccessibleName(/已预约/)
+  await expect(seats.first()).toHaveCSS('background-color', 'rgb(229, 233, 239)')
   await page.getByRole('button', { name: /009 号/ }).click()
   await page.getByRole('button', { name: '预约座位' }).click()
   await page.getByRole('button', { name: '确认预约' }).click()
   await expect(page.getByRole('alert')).toHaveText('该座位时段已被占用')
-  await expect(page.getByText('暂无可选座位')).toBeVisible()
+  await expect(seats).toHaveText(['008', '009'])
+  await expect(seats.last()).toBeDisabled()
+  await expect(seats.last()).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: '预约座位' })).toBeDisabled()
   await page.getByText('我的预约').click()
   await expect(page.getByLabel('校园账号')).toBeVisible()
   expect(calls.filter((p) => p === '/api/m1/reservations')).toHaveLength(2)

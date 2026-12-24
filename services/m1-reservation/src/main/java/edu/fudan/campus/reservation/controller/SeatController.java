@@ -33,7 +33,8 @@ public class SeatController {
             @RequestParam(required = false) Boolean hasPower,
             @RequestParam(required = false) java.time.LocalDate date,
             @RequestParam(required = false) Integer startHour,
-            @RequestParam(required = false) Integer endHour) {
-        return ApiResponse.ok(seatService.listSeats(roomId, hasPower, date, startHour, endHour));
+            @RequestParam(required = false) Integer endHour,
+            @RequestParam(defaultValue = "false") boolean includeUnavailable) {
+        return ApiResponse.ok(seatService.listSeats(roomId, hasPower, date, startHour, endHour, includeUnavailable));
     }
 }

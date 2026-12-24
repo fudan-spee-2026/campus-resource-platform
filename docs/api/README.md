@@ -11,11 +11,17 @@
 
 `snapshots/m1-openapi.json`、`snapshots/m2-openapi.json`、`snapshots/m3-openapi.json`
 
-快照限定于登录及跨服务调用。服务内部路径不带网关前缀。完整业务接口与授权边界见[后端接入说明](../backend.md)。变更前先改快照，之后用 [CI 联调](../../services/tests/backend_flow.py)验证实际请求和响应。
+快照覆盖登录、跨服务调用及 M1 座位查询。服务内部路径不带网关前缀。完整业务接口与授权边界见[后端接入说明](../backend.md)。变更前先改快照，之后用 [CI 联调](../../services/tests/backend_flow.py)验证实际请求和响应。
+
+## M1 座位图查询（R1-01、RX-01、RX-02）
+
+`GET /api/m1/rooms/{roomId}/seats` 默认只列可约座位。前端选座图同时传入 `date`、`startHour`、`endHour` 和 `includeUnavailable=true`，按编号显示所有匹配的启用座位。不可选座位带有 `unavailableReason`，取值为 `RESERVED`（已预约）、`ROOM_BLOCKED`（整室占用）或 `MAINTENANCE`（维修下架）。可选座位省略该字段。座位图不返回占用人、申请号或工单号。
 
 ## 首批已定契约（common/contract 中的 DTO）
 
 ### M1 暴露给 M2/M3
+
+三组联调请先读 [M2、M3 调用 M1 的 HTTP 对接说明](m1-integration.md)，其中给出了服务身份、请求与回执示例、冲突处理及联合验收步骤。
 
 | 端点（M1） | 方向 | 请求体 | 语义 |
 |---|---|---|---|
