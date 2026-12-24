@@ -12,7 +12,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +28,7 @@ import java.util.List;
 @Service
 public class ReservationService {
 
+    private final Clock clock;
     private final BookingMapper bookingMapper;
     private final SeatOccupationMapper occupationMapper;
     private final SeatMapper seatMapper;
@@ -42,7 +45,8 @@ public class ReservationService {
                               RoomAllocationFactMapper allocationFactMapper,
                               RepairOffShelfMapper repairMapper,
                               ConfigService configService,
-                              NotificationOutboxService outboxService) {
+                              NotificationOutboxService outboxService, Clock clock) {
+        this.clock = clock;
         this.bookingMapper = bookingMapper;
         this.occupationMapper = occupationMapper;
         this.seatMapper = seatMapper;
@@ -125,7 +129,7 @@ public class ReservationService {
             throw new BusinessException(CommonErrorCode.BAD_REQUEST,
                     "单次预约最多 " + maxHours + " 小时");
         }
-        if (!date.atTime(startHour, 0).isAfter(LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")))) {
+        if (!date.atTime(startHour, 0).isAfter(LocalDateTime.now(clock))) {
             throw new BusinessException(CommonErrorCode.BAD_REQUEST, "不能预约过去的时段");
         }
         int open = room.getOpenTime().getHour();
@@ -174,14 +178,42 @@ public class ReservationService {
     /** 取消本人预约（开始前）。 */
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Booking cancelOwn(String userId, Long bookingId) {
-        Booking booking = bookingMapper.selectOne(new LambdaQueryWrapper<Booking>()
-                .eq(Booking::getId, bookingId).eq(Booking::getUserId, userId).last("FOR UPDATE"));
-        if (booking == null) throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        Booking booking = lockOwn(userId, bookingId);
         if (booking.getStatus() != Booking.STATUS_PENDING_SIGNIN
-                || !LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).isBefore(booking.getDate().atTime(booking.getStartHour(), 0, 0))) {
+                || !LocalDateTime.now(clock).isBefore(booking.getDate().atTime(booking.getStartHour(), 0, 0))) {
             throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "预约已开始或已取消，无法取消");
         }
         return cancel(booking, Booking.CANCEL_USER);
+    }
+
+    private Booking lockOwn(String userId, Long bookingId) {
+        Booking booking = bookingMapper.selectOne(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getId, bookingId).eq(Booking::getUserId, userId).last("FOR UPDATE"));
+        if (booking == null) throw new BusinessException(CommonErrorCode.NOT_FOUND);
+        return booking;
+    }
+
+    /** R1-08：本人提前离开。与到期任务串行，重复请求不再释放占用。 */
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Booking checkout(String userId, Long bookingId) {
+        Booking booking = lockOwn(userId, bookingId);
+        if (booking.getCheckoutTime() != null) return booking;
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime end = booking.getDate().atStartOfDay().plusHours(booking.getEndHour());
+        if (booking.getStatus() != Booking.STATUS_CHECKED_IN || !now.isBefore(end)) {
+            throw new BusinessException(M1ErrorCode.RESOURCE_CONFLICT, "仅已签到且未结束的预约可以提前离开");
+        }
+        booking.setStatus(Booking.STATUS_COMPLETED);
+        booking.setCheckoutTime(now);
+        bookingMapper.updateById(booking);
+
+        // 提前签到可能跨日。只保留离开前已完整使用的小时格，原始预约时段不变。
+        int firstReleased = now.toLocalDate().isBefore(booking.getDate()) ? 0 : now.getHour();
+        occupationMapper.delete(new LambdaQueryWrapper<SeatOccupation>()
+                .eq(SeatOccupation::getBookingId, bookingId)
+                .eq(SeatOccupation::getSource, SeatOccupation.SOURCE_SELF)
+                .ge(SeatOccupation::getHourSlot, firstReleased));
+        return booking;
     }
 
     /** 再次预约（R1-06）：按原座位/时段重放（日期可覆盖），重新过全部校验。 */

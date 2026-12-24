@@ -81,6 +81,12 @@ public class ReservationController {
         return ApiResponse.ok(toResponse(reservationService.cancelOwn(userId, id)));
     }
 
+    @PostMapping("/{id}/checkout")
+    public ApiResponse<ReservationResponse> checkout(
+            @RequestAttribute("userId") String userId, @PathVariable Long id) {
+        return ApiResponse.ok(toResponse(reservationService.checkout(userId, id)));
+    }
+
     /** 再次预约（R1-06）：原座位/时段重放，日期可覆盖。 */
     @PostMapping("/{id}/repeat")
     public ResponseEntity<ApiResponse<ReservationResponse>> repeat(

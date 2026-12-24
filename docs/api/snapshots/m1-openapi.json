@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "M1 座位查询与跨服务接口",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "paths": {
     "/integration/rooms/block": {
@@ -298,6 +298,89 @@
           }
         }
       }
+    },
+    "/reservations/{id}/checkout": {
+      "post": {
+        "summary": "本人已签到且未到结束时间时提前离开，完成预约并释放本单当前及后续小时格。重复提交返回原结果。",
+        "security": [
+          {
+            "user": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已完成，保留原预约时段和签到时间。时间为北京时间。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "status",
+                        "checkinTime",
+                        "checkoutTime"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "status": {
+                          "type": "integer",
+                          "enum": [
+                            2
+                          ]
+                        },
+                        "checkinTime": {
+                          "type": "string",
+                          "example": "2026-12-24T15:25:00"
+                        },
+                        "checkoutTime": {
+                          "type": "string",
+                          "example": "2026-12-24T16:20:00"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "404": {
+            "description": "预约不存在或非本人"
+          },
+          "409": {
+            "description": "未签到、已取消或已到预约结束时间"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -355,5 +438,5 @@
       }
     }
   },
-  "x-contract-scope": "PARTIAL: service calls and seat lookup"
+  "x-contract-scope": "PARTIAL: service calls and seat lookup and early checkout"
 }

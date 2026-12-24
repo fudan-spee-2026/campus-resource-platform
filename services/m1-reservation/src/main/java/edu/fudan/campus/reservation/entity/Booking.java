@@ -36,6 +36,7 @@ public class Booking {
     private Integer endHour;
     private Integer status;
     private LocalDateTime checkinTime;
+    private LocalDateTime checkoutTime;
     private String cancelReason;
     @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
     private LocalDateTime createdAt;
@@ -60,6 +61,8 @@ public class Booking {
     public void setStatus(Integer status) { this.status = status; }
     public LocalDateTime getCheckinTime() { return checkinTime; }
     public void setCheckinTime(LocalDateTime checkinTime) { this.checkinTime = checkinTime; }
+    public LocalDateTime getCheckoutTime() { return checkoutTime; }
+    public void setCheckoutTime(LocalDateTime checkoutTime) { this.checkoutTime = checkoutTime; }
     public String getCancelReason() { return cancelReason; }
     public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
     public LocalDateTime getCreatedAt() { return createdAt; }
