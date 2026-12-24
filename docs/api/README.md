@@ -17,6 +17,8 @@
 
 ### M1 暴露给 M2/M3
 
+三组联调请先读 [M2、M3 调用 M1 的 HTTP 对接说明](m1-integration.md)，其中给出了服务身份、请求与回执示例、冲突处理及联合验收步骤。
+
 | 端点（M1） | 方向 | 请求体 | 语义 |
 |---|---|---|---|
 | `POST /integration/rooms/block` | M2→M1 | `RoomBlockRequest` | 整教室时段锁定（BLOCK）/解除（RELEASE），幂等键 refId |
