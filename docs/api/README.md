@@ -11,7 +11,7 @@
 
 `snapshots/m1-openapi.json`、`snapshots/m2-openapi.json`、`snapshots/m3-openapi.json`
 
-快照覆盖登录、跨服务调用及 M1 座位查询。服务内部路径不带网关前缀。完整业务接口与授权边界见[后端接入说明](../backend.md)。变更前先改快照，之后用 [CI 联调](../../services/tests/backend_flow.py)验证实际请求和响应。
+快照覆盖登录、跨服务调用、M1 座位查询及 M2 整室申请取消。服务内部路径不带网关前缀。完整业务接口与授权边界见[后端接入说明](../backend.md)。变更前先改快照，之后用 [CI 联调](../../services/tests/backend_flow.py)验证实际请求和响应。
 
 ## M1 座位图查询（R1-01、RX-01、RX-02）
 
@@ -33,6 +33,7 @@
 | 端点（M2） | 说明 |
 |---|---|
 | `POST /api/auth/login` | 登录，返回 JWT（M2 实现） |
+| `POST /applications/{id}/cancel` | 申请人撤销待审申请、取消已通过预约或提前结束，携带 expectedVersion |
 | `/users`、`/roles`、`/permissions` | 用户、角色与权限管理 |
 | `/internal/spaces`、`/internal/spaces/bootstrap` | M1 引导迁移和代理写入，M1/M3 读取 |
 | `/internal/workers`、`/internal/users/{id}/email` | M3 维修资格与邮件收件地址 |

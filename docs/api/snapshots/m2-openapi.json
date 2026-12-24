@@ -593,11 +593,79 @@
         ],
         "operationId": "get_internal_users_id_email"
       }
+    },
+    "/applications/{id}/cancel": {
+      "post": {
+        "summary": "申请人撤销待审申请、取消已通过预约或提前结束使用",
+        "description": "待审时撤销不占用座位。已通过按北京时间判断，开始前进入 CANCELLING，使用中进入 ENDING_EARLY。M1 确认释放后分别变为 CANCELLED、ENDED_EARLY。已结束的预约不能取消。本人重复请求返回当前取消进度。",
+        "security": [
+          {
+            "user": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "code=0，data 为操作后的申请，含 status 和 version。释放期间可通过 GET /applications/mine 刷新。"
+          },
+          "400": {
+            "description": "版本号或备注无效"
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "404": {
+            "description": "申请不存在或非本人"
+          },
+          "409": {
+            "description": "已结束、状态不允许或版本冲突"
+          }
+        }
+      }
     }
   },
   "components": {
     "securitySchemes": {
       "service": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "user": {
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT"
@@ -647,5 +715,5 @@
       }
     }
   },
-  "x-contract-scope": "PARTIAL: service calls and login"
+  "x-contract-scope": "PARTIAL: service calls, login and application cancellation"
 }
