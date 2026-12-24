@@ -1,10 +1,10 @@
 # CI/CD 接入与验收
 
-[查看 CI 运行记录](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/ci.yml) · [工作流入口](../.github/workflows/ci.yml) · [镜像交付](../docs/decisions/ADR-010-ci-delivery.md) · [前后端同版交付](../docs/decisions/ADR-012-web-delivery.md) · [开发流程](../AGENTS.md)
+[查看 CD 回执](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/cd.yml) · [回传配置与验收](pull/feedback.md) · [查看 CI 运行记录](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/ci.yml) · [工作流入口](../.github/workflows/ci.yml) · [镜像交付](../docs/decisions/ADR-010-ci-delivery.md) · [前后端同版交付](../docs/decisions/ADR-012-web-delivery.md) · [开发流程](../AGENTS.md)
 
 [**运维安装与验收清单**](pull/README.md) · [ADR-014 主动拉取](../docs/decisions/ADR-014-pull-releases.md)
 
-仓库已公开，main 保护已生效。测试和生产由独立的仓库变量控制，未设置时跳过部署。CI 通过表示临时环境验收完成。签发成功后，服务器独立拉取。确认已更新还需检查服务器日志、运行镜像和版本文件。开发依赖仍使用 compose.local.yml。
+仓库已公开，main 保护已生效。测试和生产由独立的仓库变量控制，未设置时跳过部署。CI 通过表示临时环境验收完成。签发成功后，服务器独立拉取。CD 验签并登记，独立回传服务报告实际结果。确认已更新还需检查服务器日志、运行镜像和版本文件。开发依赖仍使用 compose.local.yml。
 
 ## 触发与合并
 
@@ -28,6 +28,10 @@ flowchart TD
     H --> I
     I --> K[服务器经 HTTPS 主动拉取并验签]
     K --> J[复核摘要、Compose 更新、只读验收]
+    I --> R[CD 验签并登记部署]
+    J --> Q[服务器回传安装结果]
+    Q --> S[GitHub Deployments]
+    R --> S
 ```
 
 main 禁止直接推送、强推和删除。管理员同样受保护。PR 与主干同步且 GitHub Actions 的“构建与测试”通过后，即可按 PR 标题 Squash 合并。生产发布仍使用独立的环境审批。

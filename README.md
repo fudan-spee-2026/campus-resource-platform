@@ -50,6 +50,8 @@ docs/              需求 · 架构 · API 契约 · ADR · 课程材料
 
 ## CI/CD
 
+[CD 运行与服务器验收](https://github.com/fudan-spee-2026/campus-resource-platform/actions/workflows/cd.yml) · [运维回传配置](deploy/pull/feedback.md)
+
 - 按[开发流程](AGENTS.md)从最新主干创建分支。PR 的「构建与测试」通过后即可 Squash 合入 main。
 - [CI](.github/workflows/ci.yml) 在分支提交、PR、版本标签及手动触发时执行前端构建和浏览器测试、Maven 验证、镜像构建、临时 MySQL 初始化及网关业务验收。
 - **测试环境** 由服务器主动拉取 main 通过 CI 后签发的制品。**生产环境** 由主干历史中的 `vX.Y.Z` 标签发起，经人工审批后部署。回退优先重新审批并签发旧标签原制品。
