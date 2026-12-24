@@ -1,5 +1,6 @@
 """Pull one signed campus release. Python 3.9+, OpenSSH and GitHub read access."""
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -172,6 +173,43 @@ def prod_guard(root, doc, manifest):
                         if name.startswith("V")), "历史版本化迁移缺失或已改变")
 
 
+def save_progress(root, event, state, strict=False):
+    """Do not let telemetry failures cause a second install."""
+    try:
+        folder = root / "outbox"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        target = folder / (str(event["notice"]) + ".json")
+        temp = target.with_suffix(".tmp")
+        temp.write_text(json.dumps(dict(event, state=state)) + "\n")
+        temp.replace(target)
+    except OSError as error:
+        if strict:
+            raise
+        print("写入回执失败", type(error).__name__, file=sys.stderr)
+
+
+@contextmanager
+def progress(root, stage, run, item, check):
+    phase = "verify"
+
+    def update(name):
+        nonlocal phase
+        phase = name
+        if not check and name != "superseded":
+            save_progress(root, event, name)
+
+    event = dict(stage=stage, sha=run["head_sha"], run=str(run["id"]),
+                 attempt=str(run["run_attempt"]), notice=item["id"])
+    update(phase)
+    try:
+        yield update
+    except Exception:
+        update("failed-" + phase)
+        raise
+    else:
+        update("success")
+
+
 def pull(gh, stage, signers, root, check):
     receipt = root / "last.json"
     pending = root / "installing.json"
@@ -190,7 +228,7 @@ def pull(gh, stage, signers, root, check):
             print("已部署", last["sha"])
             return
         require(stamp > last["stamp"], "拒绝重放旧清单")
-    with tempfile.TemporaryDirectory(dir=root) as tmp:
+    with progress(root, stage, run, item, check) as update, tempfile.TemporaryDirectory(dir=root) as tmp:
         work = Path(tmp)
         notice = work / "notice.zip"
         gh.download(item, notice, 64 * 1024)
@@ -200,6 +238,7 @@ def pull(gh, stage, signers, root, check):
                 and bundle["workflow_run"]["id"] == run["id"]
                 and bundle["workflow_run"]["head_sha"] == doc["sha"]
                 and re.fullmatch(f"campus-{run['id']}-[0-9]+", bundle["name"]), "制品来源不符")
+        update("download")
         print("拉取", stage, doc["sha"], "制品", doc["artifact"], flush=True)
         archive = work / "bundle.zip"
         # Re-approvals still require current GitHub provenance, signature and both digests.
@@ -216,10 +255,12 @@ def pull(gh, stage, signers, root, check):
             gh.download(bundle, archive, 4 * 1024**3)
             if keep:
                 os.link(archive, cache)
+        update("validate")
         unpack(archive, doc)
         latest = candidate(gh, stage)
-        require(latest and latest[0]["id"] == item["id"] and latest[1]["run_attempt"] == run["run_attempt"],
-                "下载期间发布状态已变更")
+        if not latest or latest[0]["id"] != item["id"] or latest[1]["run_attempt"] != run["run_attempt"]:
+            update("superseded")
+            raise ValueError("下载期间发布状态已变更")
         if stage == "prod":
             metadata = work / "deploy/migrations.json"
             require(metadata.is_file(), "缺少迁移清单，禁止安装旧格式生产包")
@@ -227,6 +268,7 @@ def pull(gh, stage, signers, root, check):
         if check:
             print("签名、来源、摘要和版本验证通过，未安装")
             return
+        update("install")
         pending.write_text(json.dumps(dict(stamp=stamp, **doc)) + "\n")
         subprocess.run(["bash", "deploy/bin/install.sh", stage], cwd=work, check=True,
                        env={"PATH": "/usr/bin:/bin", "HOME": str(work), "GITHUB_SHA": doc["sha"]})
@@ -239,10 +281,27 @@ def pull(gh, stage, signers, root, check):
         print("已验收", stage, doc["sha"])
 
 
+def backfill(root, stage):
+    """Recover only a verified, installed release. Never run the installer here."""
+    last = json.loads((root / "last.json").read_text())
+    expected = last["sha"] if stage == "test" else last["ref"].split("/")[-1]
+    script = Path("/opt/campus") / stage / "current/bin/verify-release.py"
+    result = subprocess.check_output([sys.executable, "-I", str(script), stage, expected])
+    verified = json.loads(result)
+    fields = ("stage", "ref", "sha", "run", "attempt", "artifact", "digest", "stamp")
+    require(all(verified[k] == last[k] for k in fields) and last["stage"] == stage, "当前验收记录不匹配")
+    event = {k: last[k] for k in ("stage", "sha", "run", "attempt")}
+    event["notice"] = last["stamp"][1]
+    save_progress(root, event, "success", strict=True)
+    print("已核对当前安装，等待补发", stage, last["sha"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("stage", choices=("test", "prod"))
-    parser.add_argument("--check", action="store_true", help="下载并完整验证，不执行安装")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--backfill", action="store_true", help="核验当前安装并补发本机回执")
+    modes.add_argument("--check", action="store_true", help="下载并完整验证，不执行安装")
     args = parser.parse_args()
     os.umask(0o077)
     if args.check:
@@ -251,11 +310,13 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             pull(GitHub(token), args.stage, Path(__file__).with_name(args.stage + ".signers"), Path(tmp), True)
     else:
-        token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "github-token").read_text().strip()
-        require(token, "只读 GitHub 令牌为空")
         root = Path("/var/lib/campus-pull-" + args.stage)
         with (root / "pull.lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if args.backfill:
+                return backfill(root, args.stage)
+            token = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "github-token").read_text().strip()
+            require(token, "只读 GitHub 令牌为空")
             pull(GitHub(token), args.stage, Path("/etc/campus") / (args.stage + ".signers"), root, False)
 
 

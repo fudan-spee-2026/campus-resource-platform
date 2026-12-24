@@ -1,0 +1,19 @@
+[Unit]
+Description=Report campus deployment results (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=campus-deploy
+UMask=0077
+StateDirectory=campus-report-%i
+StateDirectoryMode=0700
+LoadCredential=deployments-token:/etc/campus/%i.deployments-token
+ExecStart=/usr/bin/python3 -I -u /usr/local/lib/campus/report.py %i
+TimeoutStartSec=120
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/run/docker.sock -/etc/campus -/opt/campus
+RestrictAddressFamilies=AF_INET AF_INET6
