@@ -95,6 +95,7 @@ export const http = {
     const query = slot
       ? '?' +
         new URLSearchParams({
+          includeUnavailable: 'true',
           date: slot.date,
           startHour: String(slot.startHour),
           endHour: String(slot.endHour),

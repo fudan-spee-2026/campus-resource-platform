@@ -71,7 +71,15 @@ def run():
     call("m1/integration/rooms/block", admin, {}, expected=403)
     room = rooms["HGX206"]
     seats = f"m1/rooms/{room}/seats"
-    assert len(call(seats, student)) == 2
+    seat_map = seats + f"?date={day}&startHour=10&endHour=11&includeUnavailable=true"
+    baseline = call(seats, student)
+    assert len(baseline) == 2
+
+    def check_map(reason):
+        rows = call(seat_map, student)
+        assert [r["id"] for r in rows] == [r["id"] for r in baseline]
+        assert all(r.get("unavailableReason") == reason for r in rows)
+
     assert any(w["id"] == worker_id for w in call("m3/maintenance/assignees", admin))
     report = {"roomId": room, "description": "照明故障", "clientRequestId": "flow-1"}
     order = call("m3/work-orders", student, report)
@@ -80,13 +88,16 @@ def run():
     call(path + "/assignment", admin, {"assigneeId": worker_id, "expectedVersion": 0})
     call(path + "/start", worker, {"expectedVersion": 1})
     assert not call(seats, student)
+    check_map("MAINTENANCE")
     call(path + "/completion", worker, {"expectedVersion": 2, "completionSummary": "已更换灯具"})
     call(path + "/acceptance", student, {"expectedVersion": 3, "decision": "REJECT", "reason": "仍不亮"})
     assert not call(seats, student)
+    check_map("MAINTENANCE")
     call(path + "/completion", worker, {"expectedVersion": 4, "completionSummary": "已复修"})
     call(path + "/acceptance", worker, {"expectedVersion": 5, "decision": "ACCEPT"}, expected=403)
     call(path + "/acceptance", admin, {"expectedVersion": 5, "decision": "ACCEPT"})
     assert len(call(seats, student)) == 2
+    check_map(None)
     call(path + "/evaluation", student, {"expectedVersion": 6, "rating": 5})
     call(path + "/evaluation", student, {"expectedVersion": 7, "rating": 1}, expected=409)
     assert call(path, student)["order"]["rating"] == 5
@@ -114,6 +125,7 @@ def run():
     else:
         raise AssertionError("未收到整室占用回执")
     assert not call(seats + f"?date={day}&startHour=10&endHour=11", student)
+    check_map("ROOM_BLOCKED")
     assert len(call(seats + f"?date={day}&startHour=12&endHour=13", student)) == 2
     assert len(call("m2/applications/" + app["id"] + "/history", student)) == 4
     print("幂等申请、越权拒绝、两级审批、整室占用与相邻时段通过")

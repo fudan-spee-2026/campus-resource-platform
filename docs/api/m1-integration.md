@@ -2,7 +2,7 @@
 
 **提供方** M1 座位预约组　·　**调用方** M2 教室审批组、M3 物业报修组
 
-**适用范围** [RX-01、RX-02、RX-03](../requirements/README.md)　·　**接口基线** [M1 OpenAPI 1.0.0](snapshots/m1-openapi.json)　·　**代码基线** `4af248a`
+**适用范围** [RX-01、RX-02、RX-03](../requirements/README.md)　·　**接口基线** [M1 OpenAPI 1.1.0](snapshots/m1-openapi.json)
 
 M1 统一判断教室能否被占用。M2 按申请锁定指定日期的小时段，M3 按工单暂停整间教室的预约。两个调用方都应以 M1 的回执为准，不能根据前一次查座结果自行判定成功。
 
@@ -189,7 +189,7 @@ curl -i -H "Authorization: Bearer ${M3_TOKEN:?}" -H 'Content-Type: application/j
   --data-binary @restore.json "${CAMPUS_M1_URL:?}/integration/rooms/off-shelf"
 ```
 
-直调只验证 M1 行为，不会创建 M2 申请或 M3 工单。联合验收从各组自己的业务入口发起，使用独立的申请号和工单号。核对座位时，用有权预约该教室的学生身份访问网关 `GET /api/m1/rooms/{roomId}/seats?date=2027-03-15&startHour=10&endHour=11`，日期与申请保持一致。
+直调只验证 M1 行为，不会创建 M2 申请或 M3 工单。联合验收从各组自己的业务入口发起，使用独立的申请号和工单号。核对座位时，用有权预约该教室的学生身份访问网关 `GET /api/m1/rooms/{roomId}/seats?date=2027-03-15&startHour=10&endHour=11`，日期与申请保持一致。默认结果用于统计可约数量。选座页额外传 `includeUnavailable=true`，被占用的座位保留原编号、置灰并禁止点击。下表数量均指可约座位数。
 
 ### 5.2 三组联合验收清单
 

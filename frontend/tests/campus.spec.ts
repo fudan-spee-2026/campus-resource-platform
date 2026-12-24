@@ -149,6 +149,10 @@ test('两级审批完成后，仅目标时段整室占用', async ({ page }) => 
   await expect(seat('01')).toBeEnabled()
   await slot()
   await expect(page.locator('.map')).toContainText('整室占用')
+  await expect(seat('01')).toBeDisabled()
+  await expect(seat('01')).toHaveAttribute('title', '整室占用')
+  await expect(page.locator('button.seat:enabled')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '预约座位' })).toBeDisabled()
 })
 
 test('维修派单、开工下架、验收恢复和一次评价', async ({ page }) => {
@@ -165,6 +169,10 @@ test('维修派单、开工下架、验收恢复和一次评价', async ({ page 
   await click('确认开始维修')
   await go('座位预约')
   await expect(page.locator('.map')).toContainText('维修下架')
+  await expect(seat('01')).toBeDisabled()
+  await expect(seat('01')).toHaveAttribute('title', '维修下架')
+  await expect(page.locator('button.seat:enabled')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '预约座位' })).toBeDisabled()
   await go('物业报修')
   await click('提交完工')
   await page.getByLabel('完工说明').fill('已更换插座并测试')
