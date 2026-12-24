@@ -1,0 +1,49 @@
+name: CD
+run-name: CD · CI ${{ github.event.workflow_run.id || inputs.ci_run }} · ${{ github.event.workflow_run.head_branch || '复核' }}
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main, 'v*']
+  workflow_dispatch:
+    inputs:
+      ci_run:
+        description: 已成功签发的 CI 运行号（仅复核回执，不触发安装）
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  deployments: write
+
+concurrency:
+  group: cd-${{ github.event.workflow_run.id || inputs.ci_run }}
+
+jobs:
+  receipt:
+    name: 登记签名制品并等待服务器验收
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+        ((github.event.workflow_run.head_branch == 'main' && vars.DEPLOY_TEST_ENABLED == 'true') ||
+         (startsWith(github.event.workflow_run.head_branch, 'v') && vars.DEPLOY_PROD_ENABLED == 'true'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      # Use trusted default-branch code only. Never execute the artifact or the triggering ref.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: deploy/pull
+      - name: 验签、登记和接收回执
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ github.event.workflow_run.id || inputs.ci_run }}
+          CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt || '' }}
+        run: python3 -B deploy/pull/cd.py

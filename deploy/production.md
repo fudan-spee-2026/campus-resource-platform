@@ -32,6 +32,8 @@ LoadCredential=github-token:/etc/campus/test.github-token
 
 ## 发布和现场核对
 
+[回传服务](pull/feedback.md)使用独立的生产凭据向 production-runtime 记录实际验收，production 环境继续专用于审批和签发。每次回退的新签发尝试对应一条独立回执。
+
 在主干 CI 通过后使用已核对的完整提交号。不得移动已发布标签。运行前设置 TAG 和 SHA，记录工单、变更范围和维护窗口。
 
 ```bash
