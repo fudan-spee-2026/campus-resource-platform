@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Landmark, Plus, RotateCw } from '@lucide/vue'
 import { api, can, notify, useTask } from '../api'
 import {
@@ -9,6 +9,7 @@ import {
   range,
   stamp,
   appLabels,
+  releaseAction,
   type Application,
   type Entry,
   type Room,
@@ -35,6 +36,8 @@ const titles: Record<string, string> = {
   approve: '通过申请',
   reject: '驳回申请',
   cancel: '撤销申请',
+  cancelBooking: '取消预约',
+  endEarly: '提前结束',
 }
 const { run, busy, error } = useTask()
 let key = ''
@@ -49,7 +52,24 @@ function load(next: Tab) {
     await fetchList()
   })
 }
-onMounted(() => load(tab.value))
+const now = ref(Date.now())
+let timer: number
+onMounted(() => {
+  load(tab.value)
+  timer = window.setInterval(() => {
+    now.value = Date.now()
+    if (
+      tab.value === 'mine' &&
+      !action.value &&
+      !error.value &&
+      !document.hidden &&
+      records.value.some((a) => ['CANCELLING', 'ENDING_EARLY', 'CONFIRMING'].includes(a.status))
+    ) {
+      run(fetchList)
+    }
+  }, 3000)
+})
+onUnmounted(() => window.clearInterval(timer))
 function open(type: string, a?: Application) {
   run(async () => {
     if (type === 'new') {
@@ -76,6 +96,12 @@ function submit() {
       key ||= crypto.randomUUID()
       await api.apply(roomId.value, slot.value, purpose.value, key)
       tab.value = 'mine'
+    } else if (action.value === 'cancelBooking' || action.value === 'endEarly') {
+      if (releaseAction(selected.value!) !== action.value) {
+        now.value = Date.now()
+        throw new Error('预约时段已变化，请关闭窗口后重新确认')
+      }
+      await api.decide(selected.value!, 'cancel', '')
     } else {
       if (action.value === 'reject' && !comment.value) throw new Error('请填写驳回意见')
       if (Array.from(comment.value).length > 500) throw new Error('审批意见不能超过 500 个字符')
@@ -155,6 +181,14 @@ function closeDialog() {
         >
           撤销
         </button>
+        <button
+          v-else-if="tab === 'mine' && releaseAction(a, now)"
+          class="text danger"
+          :disabled="busy"
+          @click="open(releaseAction(a, now), a)"
+        >
+          {{ titles[releaseAction(a, now)] }}
+        </button>
       </div>
     </article>
   </section>
@@ -179,6 +213,10 @@ function closeDialog() {
         </label>
         <p>整间教室需经两级审批，座位占用确认后方可使用。</p>
       </template>
+      <p v-else-if="action === 'cancelBooking'">取消后，该时段将重新开放座位预约。此操作无法撤回。</p>
+      <p v-else-if="action === 'endEarly'">
+        请确认已停止使用教室。确认后将释放当前及后续时段，此操作无法撤回。
+      </p>
       <label v-else-if="action !== 'cancel'"
         >审批意见<textarea :required="action === 'reject'" v-model.trim="comment" />
       </label>

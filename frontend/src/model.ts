@@ -159,11 +159,20 @@ export const cancelReasons: Record<string, string> = {
   SEAT_DISABLED: '座位停用',
 }
 export const bookingLabels = ['待签到', '已签到', '已完成', '已取消']
+export function releaseAction(a: Application, now = Date.now()) {
+  if (a.status !== 'APPROVED') return ''
+  if (now < instant(a)) return 'cancelBooking'
+  return now < instant({ ...a, startHour: a.endHour }) ? 'endEarly' : ''
+}
+
 export const appLabels: Record<string, string> = {
   PENDING_L1: '待初审',
   PENDING_L2: '待复审',
   CONFIRMING: '占用确认中',
   APPROVED: '已通过',
+  CANCELLING: '取消中，正在释放座位',
+  ENDING_EARLY: '提前结束中，正在释放座位',
+  ENDED_EARLY: '已提前结束',
   REJECTED: '已驳回',
   EXPIRED: '已超时撤销',
   CANCELLED: '已撤销',

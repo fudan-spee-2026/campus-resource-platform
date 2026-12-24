@@ -35,6 +35,7 @@ M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清�
 | R2-02 | 申请权限校验 | 任务书 | M2 IdentityAccess 复核当前授权与院系 | IdentityManagementTest、跨服务验收 | 已实现 |
 | R2-03 | 两级审批（通过/驳回） | 任务书 | M2 ApprovalRules、ApplicationApi、ApplicationHistoryRules | ApprovalRulesTest、IdentityDatabaseTest.reviewedSeparatesPersonalDecisionsFromCurrentStatus、前端已办与时间线测试、跨服务验收 | 已实现 |
 | R2-04 | 超时自动撤销 | 任务书 | M2 ApplicationApi.expire 到期扫描与释放补偿 | IdentityDatabaseTest、ApprovalRulesTest | 已实现 |
+| R2-05 | 申请人取消已通过的整室预约或提前结束使用，结束后拒绝操作 | #66 | M2 ApprovalRules、ApplicationApi、ApplicationHistoryRules，前端 Applications | ApprovalRulesTest、ReservationCancellationTest、前端时间边界与真实浏览器复约 | 已实现 |
 | RD-03 | 用户管理 | 分工方案 | M2 IdentityApi、UserManagementService | IdentityManagementTest、跨服务验收 | 已实现 |
 | RD-04 | 登录与 JWT 认证 | 分工方案 | M2 IdentityApi、common/security | BookingLifecycleTest、跨服务验收 | 已实现 |
 | RD-05 | RBAC 角色权限 | 分工方案 | M2 RoleManagementService、AuthorizationMapper | IdentityManagementTest、IdentityMigrationTest | 已实现 |
@@ -44,6 +45,6 @@ M3 细化方案见 [M3 开发计划](../m3/M3开发计划.md) 与 [M3 验收清�
 | R3-04 | 完工验收（通过/驳回）与评价 | 任务书 | M3 ResolutionService，返工、报修人或管理员验收和报修人单次评价 | 跨服务验收 | 已实现 |
 | RD-06 | 统一邮件通知服务 | 分工方案 | M3 MailQueue，入队去重与 SMTP 失败退避 | WorkOrderDispatchMySqlTest、Mailpit 邮件验收 | 已实现 |
 | RD-07 | 操作审计公共组件 | 分工方案 | common CampusConfig 写请求审计，各服务独立 audit_log | BookingLifecycleTest、AuditAspectTest | 已实现 |
-| RX-01 | M2 审批通过 → M1 锁定教室时段；驳回/超时回滚 | 任务书 | M2 OutboxExecutor、M1 IntegrationService.block | 跨服务验收、IntegrationApiTest、IdentityDatabaseTest | 已实现 |
+| RX-01 | M2 审批通过 → M1 锁定教室时段；驳回/超时回滚，取消或提前结束按申请释放 | 任务书 | M2 OutboxExecutor、M1 IntegrationService.block | 跨服务验收、IntegrationApiTest、IdentityDatabaseTest | 已实现 |
 | RX-02 | M3 维修中 → M1 座位下架；验收通过恢复 | 任务书 | M3 ResolutionService.sync、M1 IntegrationService.offShelf | 跨服务验收、BookingLifecycleTest、WorkOrderDispatchMySqlTest | 已实现 |
 | RX-03 | M1 座位状态记录写入来源（M1/M2/M3） | 任务书 | M1 seat_occupation、room_allocation_command、repair_off_shelf | IntegrationApiTest、BookingLifecycleTest | 已实现 |

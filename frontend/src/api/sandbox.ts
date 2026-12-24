@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import {
   campusTime,
   instant,
+  releaseAction,
   overlap,
   permissions,
   validateSlot,
@@ -420,7 +421,22 @@ export const local: Api = {
   async decide(record, action, comment) {
     sweep()
     const a = db.applications.find((a) => a.id === record.id)!
-    requireThat(a.version === record.version && a.status.startsWith('PENDING'), '申请已更新，请刷新')
+    requireThat(a.version === record.version, '申请已更新，请刷新')
+    if (action === 'cancel' && a.status === 'APPROVED') {
+      requireThat(a.applicantId === actor())
+      const type = releaseAction(a)
+      requireThat(type, '预约已结束，不能取消')
+      const early = type === 'endEarly'
+      a.status = early ? 'ENDED_EARLY' : 'CANCELLED'
+      a.version += 2
+      db.logs[a.id].push(
+        entry(early ? 'ENDING_EARLY' : 'CANCELLING', comment),
+        entry(early ? 'ENDED_EARLY' : 'RESERVATION_CANCELLED', '', 'SYSTEM'),
+      )
+      save()
+      return
+    }
+    requireThat(a.status.startsWith('PENDING'), '申请已更新，请刷新')
     if (action === 'cancel') {
       requireThat(a.applicantId === actor())
       a.status = 'CANCELLED'
